@@ -160,6 +160,42 @@ def create_agent(patient_id: str):
     )
 
 
+async def get_history(patient_id: str, session_id: str) -> list[dict]:
+    """Retrieve conversation history for a session.
+
+    Args:
+        patient_id: FHIR patient UUID (needed to build agent graph).
+        session_id: Conversation session ID.
+
+    Returns:
+        List of {role, content} message dicts, or empty list if no history.
+    """
+    agent = create_agent(patient_id)
+    state = await agent.aget_state({"configurable": {"thread_id": session_id}})
+    if not state or not state.values:
+        return []
+    messages = state.values.get("messages", [])
+    result = []
+    for msg in messages:
+        if hasattr(msg, "role"):
+            role = msg.role
+        elif hasattr(msg, "type"):
+            role = msg.type
+        else:
+            role = "unknown"
+        # Skip tool messages from history
+        if role == "tool":
+            continue
+        # Normalize LangChain "human"/"ai" types to standard roles
+        if role == "human":
+            role = "user"
+        elif role == "ai":
+            role = "assistant"
+        content = msg.content if hasattr(msg, "content") else str(msg)
+        result.append({"role": role, "content": content})
+    return result
+
+
 @traceable(run_type="chain")
 async def run_agent(
     patient_id: str,
