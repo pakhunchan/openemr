@@ -1,0 +1,83 @@
+"""OpenEMR OAuth2 token management."""
+
+import base64
+import json
+import time
+from pathlib import Path
+
+import httpx
+
+# .env.local lives at the project root (ai-agent/../.env.local)
+_ENV_FILE = Path(__file__).resolve().parent.parent.parent / ".env.local"
+
+_OPENEMR_TOKEN_URL = "https://localhost:9300/oauth2/default/token"
+
+
+def _load_env(path: Path) -> dict[str, str]:
+    env = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and "=" in line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            env[key] = value
+    return env
+
+
+def _save_env(path: Path, env: dict[str, str]) -> None:
+    lines = [f"{k}={v}" for k, v in env.items()]
+    path.write_text("\n".join(lines) + "\n")
+
+
+def _decode_jwt_exp(token: str) -> int:
+    payload = token.split(".")[1]
+    payload += "=" * (4 - len(payload) % 4)
+    data = json.loads(base64.urlsafe_b64decode(payload))
+    return data.get("exp", 0)
+
+
+class TokenManager:
+    """Manages OpenEMR OAuth2 access tokens with auto-refresh."""
+
+    def __init__(self, env_file: Path = _ENV_FILE) -> None:
+        self._env_file = env_file
+        self._env = _load_env(env_file)
+        self._access_token: str = self._env.get("OPENEMR_ACCESS_TOKEN", "")
+
+    def _is_valid(self, buffer_seconds: int = 300) -> bool:
+        try:
+            exp = _decode_jwt_exp(self._access_token)
+            return time.time() < (exp - buffer_seconds)
+        except Exception:
+            return False
+
+    async def _refresh(self) -> None:
+        # Re-read env in case another process updated the refresh token
+        self._env = _load_env(self._env_file)
+
+        async with httpx.AsyncClient(verify=False) as client:
+            resp = await client.post(
+                _OPENEMR_TOKEN_URL,
+                data={
+                    "grant_type": "refresh_token",
+                    "client_id": self._env["OPENEMR_CLIENT_ID"],
+                    "client_secret": self._env["OPENEMR_CLIENT_SECRET"],
+                    "refresh_token": self._env["OPENEMR_REFRESH_TOKEN"],
+                },
+            )
+            resp.raise_for_status()
+            result = resp.json()
+
+        self._access_token = result["access_token"]
+        self._env["OPENEMR_ACCESS_TOKEN"] = result["access_token"]
+        self._env["OPENEMR_REFRESH_TOKEN"] = result["refresh_token"]
+        _save_env(self._env_file, self._env)
+
+    async def get_headers(self) -> dict[str, str]:
+        """Return Authorization header, refreshing the token if needed."""
+        if not self._is_valid():
+            await self._refresh()
+        return {"Authorization": f"Bearer {self._access_token}"}
+
+
+# Module-level singleton
+token_manager = TokenManager()
