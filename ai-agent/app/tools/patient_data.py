@@ -5,6 +5,7 @@ import os
 import re
 
 import httpx
+from langsmith import traceable
 
 from app.auth import token_manager
 
@@ -16,6 +17,7 @@ FHIR_BASE = os.environ.get(
 RXNORM_BASE = "https://rxnav.nlm.nih.gov/REST"
 
 
+@traceable(run_type="tool", name="resolve_rxcui")
 async def _resolve_rxcui(name: str, client: httpx.AsyncClient) -> str:
     """Resolve a medication name to an RxCUI via the RxNorm API.
 

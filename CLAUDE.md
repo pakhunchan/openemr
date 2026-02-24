@@ -17,15 +17,15 @@ This checks if the current token is still valid (with a 5-min buffer) and only r
 After refreshing, load the token into your shell:
 
 ```bash
-eval "$(< .env.local)"
+set -a && eval "$(< .env.local)" && set +a
 ```
 
-**Important:** Use `eval "$(< .env.local)"` instead of `source .env.local` — the JWT tokens contain characters that `source` cannot parse correctly.
+**Important:** Use `set -a` so variables are exported to child processes (e.g., Python). Use `eval` instead of `source` — JWT tokens contain characters that `source` cannot parse in zsh.
 
 ### Making API calls
 
 ```bash
-python3 refresh_token.py && eval "$(< .env.local)"
+python3 refresh_token.py && set -a && eval "$(< .env.local)" && set +a
 curl -sk "https://localhost:9300/apis/default/fhir/Patient?_count=5" \
   -H "Authorization: Bearer $OPENEMR_ACCESS_TOKEN"
 ```

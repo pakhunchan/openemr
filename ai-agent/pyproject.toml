@@ -10,6 +10,8 @@ dependencies = [
     "pydantic",
     "langchain",
     "langchain-openai",
+    "langgraph",
+    "langsmith",
 ]
 
 [project.optional-dependencies]

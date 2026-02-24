@@ -1,8 +1,10 @@
 """Tools for retrieving drug safety information from RxNorm and OpenFDA."""
 
 import httpx
+from langsmith import traceable
 
 
+@traceable(run_type="tool", name="fetch_fda_label")
 async def _fetch_fda_label(
     client: httpx.AsyncClient, rxcui: str, medication_name: str
 ) -> dict | None:

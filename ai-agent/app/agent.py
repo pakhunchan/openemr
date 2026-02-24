@@ -3,6 +3,7 @@
 import json
 
 from langchain.agents import create_agent as _lc_create_agent
+from langsmith import traceable
 from langchain_core.tools import StructuredTool
 from langgraph.checkpoint.memory import MemorySaver
 from pydantic import BaseModel, Field
@@ -159,6 +160,7 @@ def create_agent(patient_id: str):
     )
 
 
+@traceable(run_type="chain")
 async def run_agent(
     patient_id: str,
     message: str,
