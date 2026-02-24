@@ -1,7 +1,8 @@
 """Unit tests for app.tools.patient_data — FHIR data parsing."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
+import httpx
 import pytest
 
 
@@ -175,11 +176,16 @@ def _make_mock_client(bundle: dict):
 
 
 async def _call_meds_with_bundle(bundle: dict) -> list[dict]:
-    """Call get_patient_medications with a mocked FHIR response."""
+    """Call get_patient_medications with a mocked FHIR response.
+
+    Patches _resolve_rxcui to return "" so existing tests aren't affected
+    by the RxNorm enrichment step.
+    """
     mock_client = _make_mock_client(bundle)
 
     with patch("app.tools.patient_data.token_manager") as mock_tm, \
-         patch("app.tools.patient_data.httpx.AsyncClient", return_value=mock_client):
+         patch("app.tools.patient_data.httpx.AsyncClient", return_value=mock_client), \
+         patch("app.tools.patient_data._resolve_rxcui", new_callable=AsyncMock, return_value=""):
         mock_tm.get_headers = AsyncMock(return_value={"Authorization": "Bearer fake"})
 
         from app.tools.patient_data import get_patient_medications
@@ -615,3 +621,161 @@ class TestGetPatientConditionsApiCall:
 
         call_kwargs = mock_client.get.call_args
         assert call_kwargs[1]["params"] == {"patient": "abc-123-def"}
+
+
+# ---------------------------------------------------------------------------
+# Tests — _resolve_rxcui
+# ---------------------------------------------------------------------------
+
+def _make_rxnorm_response(json_data: dict):
+    """Create a mock httpx response with given JSON data."""
+    resp = MagicMock()
+    resp.json.return_value = json_data
+    return resp
+
+
+class TestResolveRxcui:
+    @pytest.mark.asyncio
+    async def test_exact_match_found(self):
+        """Returns first RxCUI from exact match."""
+        from app.tools.patient_data import _resolve_rxcui
+
+        mock_client = AsyncMock()
+        mock_client.get.return_value = _make_rxnorm_response(
+            {"idGroup": {"rxnormId": ["29046"]}}
+        )
+
+        result = await _resolve_rxcui("Norvasc", mock_client)
+        assert result == "29046"
+        # Should only make one call (exact match succeeded)
+        assert mock_client.get.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_exact_miss_approximate_hit(self):
+        """Falls back to approximate match when exact returns nothing."""
+        from app.tools.patient_data import _resolve_rxcui
+
+        exact_resp = _make_rxnorm_response({"idGroup": {}})
+        approx_resp = _make_rxnorm_response(
+            {"approximateGroup": {"candidate": [{"rxcui": "17767"}]}}
+        )
+
+        mock_client = AsyncMock()
+        mock_client.get.side_effect = [exact_resp, approx_resp]
+
+        result = await _resolve_rxcui("Norvascc", mock_client)
+        assert result == "17767"
+        assert mock_client.get.call_count == 2
+
+    @pytest.mark.asyncio
+    async def test_both_miss(self):
+        """Returns empty string when neither match finds results."""
+        from app.tools.patient_data import _resolve_rxcui
+
+        exact_resp = _make_rxnorm_response({"idGroup": {}})
+        approx_resp = _make_rxnorm_response({"approximateGroup": {}})
+
+        mock_client = AsyncMock()
+        mock_client.get.side_effect = [exact_resp, approx_resp]
+
+        result = await _resolve_rxcui("xyznotadrug", mock_client)
+        assert result == ""
+
+    @pytest.mark.asyncio
+    async def test_api_error_returns_empty(self):
+        """Returns empty string on network/API error — never raises."""
+        from app.tools.patient_data import _resolve_rxcui
+
+        mock_client = AsyncMock()
+        mock_client.get.side_effect = httpx.ConnectError("connection refused")
+
+        result = await _resolve_rxcui("Norvasc", mock_client)
+        assert result == ""
+
+    @pytest.mark.asyncio
+    async def test_exact_match_uses_correct_url(self):
+        """Exact match hits /REST/rxcui.json with name param."""
+        from app.tools.patient_data import _resolve_rxcui, RXNORM_BASE
+
+        mock_client = AsyncMock()
+        mock_client.get.return_value = _make_rxnorm_response(
+            {"idGroup": {"rxnormId": ["12345"]}}
+        )
+
+        await _resolve_rxcui("aspirin", mock_client)
+        mock_client.get.assert_called_once_with(
+            f"{RXNORM_BASE}/rxcui.json",
+            params={"name": "aspirin"},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Tests — Medication RxCUI enrichment
+# ---------------------------------------------------------------------------
+
+class TestMedicationRxcuiEnrichment:
+    @pytest.mark.asyncio
+    async def test_enriches_free_text_meds(self):
+        """Med with empty rxcui gets resolved via RxNorm."""
+        entries = [
+            _make_med_entry("", "Norvasc", text_only=True),
+        ]
+        mock_fhir_client = _make_mock_client(_make_bundle(entries))
+
+        with patch("app.tools.patient_data.token_manager") as mock_tm, \
+             patch("app.tools.patient_data.httpx.AsyncClient", return_value=mock_fhir_client), \
+             patch("app.tools.patient_data._resolve_rxcui", new_callable=AsyncMock, return_value="17767"):
+            mock_tm.get_headers = AsyncMock(return_value={"Authorization": "Bearer fake"})
+
+            from app.tools.patient_data import get_patient_medications
+            meds = await get_patient_medications("test-patient-id")
+
+        assert len(meds) == 1
+        assert meds[0]["rxcui"] == "17767"
+        assert meds[0]["name"] == "Norvasc"
+
+    @pytest.mark.asyncio
+    async def test_skips_already_coded_meds(self):
+        """Meds with existing rxcui should not trigger _resolve_rxcui."""
+        entries = [
+            _make_med_entry("314076", "lisinopril 10 MG Oral Tablet"),
+        ]
+        mock_fhir_client = _make_mock_client(_make_bundle(entries))
+
+        with patch("app.tools.patient_data.token_manager") as mock_tm, \
+             patch("app.tools.patient_data.httpx.AsyncClient", return_value=mock_fhir_client), \
+             patch("app.tools.patient_data._resolve_rxcui", new_callable=AsyncMock) as mock_resolve:
+            mock_tm.get_headers = AsyncMock(return_value={"Authorization": "Bearer fake"})
+
+            from app.tools.patient_data import get_patient_medications
+            meds = await get_patient_medications("test-patient-id")
+
+        assert meds[0]["rxcui"] == "314076"
+        mock_resolve.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_handles_mixed_coded_and_free_text(self):
+        """Only free-text meds get resolved; coded meds are untouched."""
+        entries = [
+            _make_med_entry("314076", "lisinopril 10 MG Oral Tablet"),
+            _make_med_entry("", "Norvasc", text_only=True),
+            _make_med_entry("198440", "Acetaminophen 500 MG Oral Tablet"),
+        ]
+        mock_fhir_client = _make_mock_client(_make_bundle(entries))
+
+        with patch("app.tools.patient_data.token_manager") as mock_tm, \
+             patch("app.tools.patient_data.httpx.AsyncClient", return_value=mock_fhir_client), \
+             patch("app.tools.patient_data._resolve_rxcui", new_callable=AsyncMock, return_value="17767") as mock_resolve:
+            mock_tm.get_headers = AsyncMock(return_value={"Authorization": "Bearer fake"})
+
+            from app.tools.patient_data import get_patient_medications
+            meds = await get_patient_medications("test-patient-id")
+
+        assert len(meds) == 3
+        # Coded meds unchanged
+        assert meds[0]["rxcui"] == "314076"
+        assert meds[2]["rxcui"] == "198440"
+        # Free-text med enriched
+        assert meds[1]["rxcui"] == "17767"
+        # _resolve_rxcui called exactly once (only for Norvasc)
+        assert mock_resolve.call_count == 1

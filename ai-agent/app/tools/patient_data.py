@@ -1,5 +1,6 @@
 """Tools for retrieving patient data from OpenEMR FHIR API."""
 
+import asyncio
 import os
 import re
 
@@ -10,6 +11,40 @@ from app.auth import token_manager
 FHIR_BASE = os.environ.get(
     "OPENEMR_FHIR_URL", "https://localhost:9300/apis/default/fhir"
 )
+
+
+RXNORM_BASE = "https://rxnav.nlm.nih.gov/REST"
+
+
+async def _resolve_rxcui(name: str, client: httpx.AsyncClient) -> str:
+    """Resolve a medication name to an RxCUI via the RxNorm API.
+
+    Tries exact match first, then approximate match as fallback.
+    Returns empty string on any failure — never raises.
+    """
+    try:
+        # Phase 1: exact match
+        resp = await client.get(
+            f"{RXNORM_BASE}/rxcui.json",
+            params={"name": name},
+        )
+        resp.raise_for_status()
+        ids = resp.json().get("idGroup", {}).get("rxnormId", [])
+        if ids:
+            return ids[0]
+
+        # Phase 2: approximate match
+        resp = await client.get(
+            f"{RXNORM_BASE}/approximateTerm.json",
+            params={"term": name, "maxEntries": 1},
+        )
+        resp.raise_for_status()
+        candidates = resp.json().get("approximateGroup", {}).get("candidate", [])
+        if candidates:
+            return candidates[0].get("rxcui", "")
+    except Exception:
+        pass
+    return ""
 
 
 async def get_patient_medications(patient_id: str) -> list[dict]:
@@ -69,6 +104,16 @@ async def get_patient_medications(patient_id: str) -> list[dict]:
             "status": resource.get("status", ""),
             "dosage": dosage,
         })
+
+    # Resolve RxCUI for free-text medications via RxNorm API
+    meds_needing_rxcui = [m for m in medications if not m["rxcui"] and m["name"]]
+    if meds_needing_rxcui:
+        async with httpx.AsyncClient() as rxnorm_client:
+            results = await asyncio.gather(
+                *[_resolve_rxcui(m["name"], rxnorm_client) for m in meds_needing_rxcui],
+            )
+            for med, rxcui in zip(meds_needing_rxcui, results):
+                med["rxcui"] = rxcui
 
     return medications
 
