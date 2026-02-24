@@ -2,15 +2,22 @@
 
 import base64
 import json
+import os
 import time
 from pathlib import Path
 
 import httpx
 
-# .env.local lives at the project root (ai-agent/../.env.local)
-_ENV_FILE = Path(__file__).resolve().parent.parent.parent / ".env.local"
+_ENV_FILE = Path(
+    os.environ.get(
+        "OPENEMR_ENV_FILE",
+        str(Path(__file__).resolve().parent.parent.parent / ".env.local"),
+    )
+)
 
-_OPENEMR_TOKEN_URL = "https://localhost:9300/oauth2/default/token"
+_OPENEMR_TOKEN_URL = os.environ.get(
+    "OPENEMR_TOKEN_URL", "https://localhost:9300/oauth2/default/token"
+)
 
 
 def _load_env(path: Path) -> dict[str, str]:
