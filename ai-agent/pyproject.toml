@@ -8,6 +8,8 @@ dependencies = [
     "uvicorn",
     "httpx",
     "pydantic",
+    "langchain",
+    "langchain-openai",
 ]
 
 [project.optional-dependencies]
