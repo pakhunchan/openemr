@@ -1,5 +1,6 @@
 """3-node LangGraph agent: planner (fast) → executor → evaluator."""
 
+import inspect
 import json
 import logging
 from hashlib import md5
@@ -171,13 +172,17 @@ def build_tools(
 
     def _wrap(func, tool_name):
         """Wrap a tool function with circuit breaker tracking."""
+        # Pre-compute accepted params so we can drop stray kwargs from the LLM
+        _accepted = set(inspect.signature(func).parameters)
+
         async def wrapper(*args, **kwargs):
-            if not circuit_breaker.check(tool_name, kwargs):
+            filtered = {k: v for k, v in kwargs.items() if k in _accepted}
+            if not circuit_breaker.check(tool_name, filtered):
                 return json.dumps({
                     "error": f"Circuit breaker: {tool_name} called with same arguments "
                     f"{circuit_breaker.max_repeats} times. Stop and synthesize your findings."
                 })
-            return await func(*args, **kwargs)
+            return await func(*args, **filtered)
         wrapper.__name__ = func.__name__
         wrapper.__doc__ = func.__doc__
         return wrapper
