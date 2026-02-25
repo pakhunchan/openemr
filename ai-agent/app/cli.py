@@ -31,8 +31,8 @@ async def main() -> None:
     print(f"Session: {args.session_id}")
     print("-" * 60)
 
-    response = await run_agent(args.patient_id, args.message, args.session_id)
-    print(response)
+    result = await run_agent(args.patient_id, args.message, args.session_id)
+    print(result.response)
 
 
 if __name__ == "__main__":

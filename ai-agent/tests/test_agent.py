@@ -9,6 +9,7 @@ from app.agent import (
     EVALUATOR_PROMPT,
     MAX_TOOL_ROUNDS,
     PLANNER_PROMPT,
+    AgentResult,
     DataStore,
     CircuitBreaker,
     DrugSafetyInput,
@@ -245,7 +246,7 @@ class TestCreateAgent:
 
 class TestRunAgent:
     @pytest.mark.asyncio
-    async def test_returns_string_response(self):
+    async def test_returns_agent_result(self):
         mock_message = MagicMock()
         mock_message.content = "Here is the medication review."
 
@@ -255,7 +256,9 @@ class TestRunAgent:
         with patch("app.agent.create_agent", return_value=mock_graph):
             result = await run_agent("patient-123", "Review medications")
 
-        assert result == "Here is the medication review."
+        assert isinstance(result, AgentResult)
+        assert result.response == "Here is the medication review."
+        assert isinstance(result.tools_called, list)
 
     @pytest.mark.asyncio
     async def test_passes_session_id_in_config(self):

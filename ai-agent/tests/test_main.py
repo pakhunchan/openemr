@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agent import AgentResult
 from app.main import app
 
 
@@ -27,7 +28,7 @@ class TestHealthEndpoint:
 class TestChatEndpoint:
     @patch("app.main.run_agent", new_callable=AsyncMock)
     def test_returns_agent_response(self, mock_run, client):
-        mock_run.return_value = "Medication review complete."
+        mock_run.return_value = AgentResult(response="Medication review complete.", tools_called=[])
         resp = client.post(
             "/api/chat",
             json={"patient_id": "p1", "message": "Check meds"},
@@ -38,7 +39,7 @@ class TestChatEndpoint:
 
     @patch("app.main.run_agent", new_callable=AsyncMock)
     def test_includes_session_id(self, mock_run, client):
-        mock_run.return_value = "OK"
+        mock_run.return_value = AgentResult(response="OK", tools_called=[])
         resp = client.post(
             "/api/chat",
             json={"patient_id": "p1", "message": "hi"},
@@ -47,7 +48,7 @@ class TestChatEndpoint:
 
     @patch("app.main.run_agent", new_callable=AsyncMock)
     def test_custom_session_id(self, mock_run, client):
-        mock_run.return_value = "OK"
+        mock_run.return_value = AgentResult(response="OK", tools_called=[])
         resp = client.post(
             "/api/chat",
             json={"patient_id": "p1", "message": "hi", "session_id": "sess-42"},

@@ -39,10 +39,11 @@ async def health():
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
     try:
-        response = await asyncio.wait_for(
+        result = await asyncio.wait_for(
             run_agent(req.patient_id, req.message, req.session_id),
             timeout=45,
         )
+        response = result.response
     except asyncio.TimeoutError:
         response = (
             "Analysis timed out after 45 seconds. "

@@ -4,6 +4,8 @@ import json
 import logging
 from hashlib import md5
 
+from dataclasses import dataclass, field
+
 from langchain_core.messages import SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI
@@ -25,6 +27,15 @@ from app.tools.patient_data import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class AgentResult:
+    """Result from run_agent() with response text and tool call metadata."""
+
+    response: str
+    tools_called: list[str] = field(default_factory=list)
+
 
 PLANNER_PROMPT = """\
 You are a clinical assistant with access to patient data tools. Understand what the user \
@@ -398,7 +409,7 @@ async def run_agent(
     patient_id: str,
     message: str,
     session_id: str = "default",
-) -> str:
+) -> AgentResult:
     """Run the 3-node agent: planner → executor → evaluator loop."""
     circuit_breaker = CircuitBreaker()
     data_store = DataStore()
@@ -416,4 +427,10 @@ async def run_agent(
     if circuit_breaker.tripped:
         logger.warning("Circuit breaker tripped for session %s", session_id)
 
-    return result["messages"][-1].content
+    # Extract unique tool names from circuit breaker history (strip arg hash suffix)
+    tools_called = sorted({key.rsplit(":", 1)[0] for key in circuit_breaker.call_history})
+
+    return AgentResult(
+        response=result["messages"][-1].content,
+        tools_called=tools_called,
+    )
