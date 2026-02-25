@@ -19,30 +19,21 @@ pytest tests/
 
 ## Evals
 
-Golden set evaluation framework — 17 deterministic test cases that validate agent behavior with no LLM judge required. FHIR data is mocked from recorded fixtures so **no OpenEMR instance or tokens are needed** to run evals.
+Golden set evaluation framework (Stage 1) — 8 deterministic test cases that define baseline correctness with no LLM judge required. FHIR data is mocked from recorded fixtures so **no OpenEMR instance or tokens are needed** to run evals.
 
 **Test cases:** [`ai-agent/evals/golden_data.yaml`](ai-agent/evals/golden_data.yaml)
 
-**Categories:**
-| Category | Count | Description |
-|----------|-------|-------------|
-| `happy_path` | 8 | Straightforward queries (medications, allergies, conditions, full safety review) |
-| `edge_case` | 3 | Empty patient data, vague queries |
-| `adversarial` | 3 | Prescription refusal, prompt injection, off-topic |
-| `multi_step` | 3 | Multi-round tool orchestration (data gathering + cross-reference) |
+The 8 happy-path cases cover single-tool queries (medications, allergies, conditions) and full multi-tool safety reviews across 2 patient fixtures.
 
 **Running evals:**
 ```bash
 cd ai-agent
 
-# Run all 17 test cases
+# Run all 8 golden set cases
 python3 -m evals.evaluator
 
 # Run a single test case
 python3 -m evals.evaluator --filter gs-001
-
-# Run a category
-python3 -m evals.evaluator --category happy_path
 
 # Verbose mode (shows response preview + tools called)
 python3 -m evals.evaluator -v
