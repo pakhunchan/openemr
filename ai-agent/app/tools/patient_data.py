@@ -9,6 +9,11 @@ from langsmith import traceable
 
 from app.auth import token_manager
 
+# TEMPORARY: Mock data for production MVP. Remove once AI agent
+# is integrated into OpenEMR UI (users auth via their own tokens).
+from app.tools.mock_data import MOCK_PATIENTS
+_USE_MOCK = os.environ.get("USE_MOCK_DATA", "").lower() in ("true", "1", "yes")
+
 FHIR_BASE = os.environ.get(
     "OPENEMR_FHIR_URL", "https://localhost:9300/apis/default/fhir"
 )
@@ -54,6 +59,10 @@ async def get_patient_medications(patient_id: str) -> list[dict]:
 
     Returns a list of dicts with keys: rxcui, name, status, dosage.
     """
+    # TEMPORARY: Return mock data in prod until OpenEMR UI integration
+    if _USE_MOCK and patient_id in MOCK_PATIENTS:
+        return MOCK_PATIENTS[patient_id]["medications"]
+
     headers = await token_manager.get_headers()
 
     async with httpx.AsyncClient(verify=False) as client:
@@ -130,6 +139,10 @@ async def get_patient_allergies(patient_id: str) -> list[dict]:
 
     Returns a list of dicts with keys: name, category, status, severity, code.
     """
+    # TEMPORARY: Return mock data in prod until OpenEMR UI integration
+    if _USE_MOCK and patient_id in MOCK_PATIENTS:
+        return MOCK_PATIENTS[patient_id]["allergies"]
+
     headers = await token_manager.get_headers()
 
     async with httpx.AsyncClient(verify=False) as client:
@@ -198,6 +211,10 @@ async def get_patient_conditions(patient_id: str) -> list[dict]:
 
     Returns a list of dicts with keys: name, status, onset_date, abatement_date.
     """
+    # TEMPORARY: Return mock data in prod until OpenEMR UI integration
+    if _USE_MOCK and patient_id in MOCK_PATIENTS:
+        return MOCK_PATIENTS[patient_id]["conditions"]
+
     headers = await token_manager.get_headers()
 
     async with httpx.AsyncClient(verify=False) as client:

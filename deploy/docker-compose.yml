@@ -57,6 +57,8 @@ services:
       OPENEMR_FHIR_URL: https://openemr:443/apis/default/fhir
       OPENEMR_TOKEN_URL: https://openemr:443/oauth2/default/token
       OPENEMR_ENV_FILE: /data/.env.local
+      # TEMPORARY: Use hardcoded patient data until OpenEMR UI integration
+      USE_MOCK_DATA: "true"
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       LANGCHAIN_TRACING_V2: "true"
       LANGCHAIN_API_KEY: ${LANGCHAIN_API_KEY}
