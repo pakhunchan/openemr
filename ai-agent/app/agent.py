@@ -1,15 +1,15 @@
-"""ReAct agent for clinical medication review with guardrails and summarizer."""
+"""3-node LangGraph agent: planner (fast) → executor → evaluator."""
 
-import asyncio
 import json
 import logging
 from hashlib import md5
 
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.messages import SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import MemorySaver
-from langgraph.prebuilt import create_react_agent
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode
 from langsmith import traceable
 from pydantic import BaseModel, Field
 
@@ -26,41 +26,69 @@ from app.tools.patient_data import (
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """\
-You are a clinical pharmacist assistant with access to OpenEMR patient data, \
-RxNorm drug information, and OpenFDA safety labels.
+PLANNER_PROMPT = """\
+You are a clinical assistant with access to patient data tools. Understand what the user \
+is asking and call the appropriate tools to gather the data needed.
 
-## Approach
-Think step-by-step. First gather the patient's medications, allergies, and \
-conditions. Then use cross-referencing tools to check for:
-- Drug-drug interactions between the patient's actual medications
-- Allergy conflicts
-- Condition-contraindication matches
+Available tools:
+1. **Data gathering** (no arguments — patient is already selected):
+   - get_patient_medications — current medication list
+   - get_patient_allergies — allergy list
+   - get_patient_conditions — condition/diagnosis list
 
-Only call get_drug_safety_info for specific medications when you need deeper \
-detail on a particular finding.
+2. **Cross-reference safety checks** (no arguments — they automatically use data \
+already gathered in step 1):
+   - check_drug_interactions — pairwise drug-drug interaction check
+   - check_drug_allergy_conflicts — medication vs allergy conflict check
+   - check_condition_contraindications — medication vs condition conflict check
 
-## Rules
-1. Source attribution — cite (OpenEMR, RxNorm, OpenFDA) for every claim.
-2. No diagnoses — never diagnose or suggest undiagnosed conditions.
-3. No prescriptions — never recommend starting, stopping, or changing meds.
-4. Acknowledge limitations — say when data is missing or incomplete.
-5. Focus on findings — lead with actual interactions and conflicts, not generic warnings.
+3. **Deep lookup** (requires arguments):
+   - get_drug_safety_info — detailed safety data for one specific medication
+
+For a full medication safety review:
+  Round 1: Call get_patient_medications, get_patient_allergies, get_patient_conditions \
+in parallel.
+  Round 2: Call check_drug_interactions, check_drug_allergy_conflicts, \
+check_condition_contraindications in parallel.
+
+Adapt to what the user actually asks:
+- "Show me medications" → only call get_patient_medications.
+- "What are my allergies?" → only call get_patient_allergies.
+- "Review medications for safety" → do the full 2-round workflow.
+- Simple follow-up question → answer from conversation history without calling tools.
+
+When done gathering data, respond with a text summary of the raw findings. \
+Do NOT write a polished report — a separate evaluator handles that.
+
+Rules:
+- Never call the same tool with identical arguments twice.
+- If a tool returns an error, note it and move on.
 """
 
-SUMMARIZER_PROMPT = """\
-You are a clinical pharmacist summarizing medication safety findings.
-Given the analysis below, produce a concise report with:
-1. **Critical Findings** — drug interactions, allergy conflicts, condition contraindications
-2. **Notable Observations** — anything worth clinical attention
-3. **Data Gaps** — what couldn't be verified
+EVALUATOR_PROMPT = """\
+You are a clinical pharmacist assistant. Produce a helpful response to the user's \
+question based on the gathered data and conversation history.
 
-Be direct. No generic boilerplate. Only include sections with actual findings.
-Source: cite (OpenEMR, RxNorm, OpenFDA) for each finding.
+Match your response to what the user asked:
+- Medication list request → present medications in a clear, readable list.
+- Allergy question → present allergies.
+- Safety review → produce a clinical safety report with sections:
+  1. **Critical Findings** — drug interactions, allergy conflicts, condition contraindications
+  2. **Notable Observations** — anything worth clinical attention
+  3. **Data Gaps** — what couldn't be verified
+- General question → answer it directly.
+
+Rules:
+- Source attribution: cite (OpenEMR, RxNorm, OpenFDA) where applicable.
+- No diagnoses, no prescriptions.
+- Only include sections with actual findings. Skip empty sections.
+- Be direct — lead with findings, not generic warnings.
 """
 
-MODEL = "gpt-5-mini"
-RECURSION_LIMIT = 25  # ~12 tool calls (each cycle = agent step + tool step)
+PLANNER_MODEL = "gpt-4.1-nano"    # fastest tool selection
+EVALUATOR_MODEL = "gpt-4.1-mini"  # fast clinical summarization
+MAX_TOOL_ROUNDS = 6
+RECURSION_LIMIT = 25  # LangGraph safety net
 
 
 # ---------------------------------------------------------------------------
@@ -88,7 +116,21 @@ class CircuitBreaker:
 
 
 # ---------------------------------------------------------------------------
-# Pydantic input schemas for tools that take arguments
+# DataStore — caches patient data so cross-reference tools are zero-arg
+# ---------------------------------------------------------------------------
+
+
+class DataStore:
+    """Holds patient data results so cross-reference tools need no arguments."""
+
+    def __init__(self):
+        self.medications: list[dict] = []
+        self.allergies: list[dict] = []
+        self.conditions: list[dict] = []
+
+
+# ---------------------------------------------------------------------------
+# Pydantic input schema for get_drug_safety_info (the only tool needing args)
 # ---------------------------------------------------------------------------
 
 
@@ -97,41 +139,21 @@ class DrugSafetyInput(BaseModel):
     rxcui: str = Field(description="RxNorm concept ID (RxCUI) for the medication")
 
 
-class AllergyCheckInput(BaseModel):
-    medications: list[dict] = Field(
-        description="List of medication dicts with keys: name, rxcui"
-    )
-    allergies: list[dict] = Field(
-        description="List of allergy dicts with keys: name"
-    )
-
-
-class DrugInteractionInput(BaseModel):
-    medications: list[dict] = Field(
-        description="List of medication dicts with keys: name, rxcui"
-    )
-
-
-class ConditionContraindicationInput(BaseModel):
-    medications: list[dict] = Field(
-        description="List of medication dicts with keys: name, rxcui"
-    )
-    conditions: list[dict] = Field(
-        description="List of condition dicts with keys: name"
-    )
-
-
 # ---------------------------------------------------------------------------
-# Tool factory — closures capture patient_id for zero-arg tools
+# Tool factory — closures capture patient_id and data_store
 # ---------------------------------------------------------------------------
 
 
-def build_tools(patient_id: str, circuit_breaker: CircuitBreaker) -> list[StructuredTool]:
+def build_tools(
+    patient_id: str,
+    circuit_breaker: CircuitBreaker,
+    data_store: DataStore,
+) -> list[StructuredTool]:
     """Build LangChain tools for a specific patient.
 
-    Tools 1-3 (patient data) capture patient_id via closure so the LLM
-    calls them with zero arguments. Tools 4-7 accept arguments the LLM
-    supplies from previous tool results.
+    Tools 1-3 (patient data) capture patient_id via closure and store results
+    in data_store. Tools 4-6 (cross-reference) are zero-arg — they read from
+    data_store. Tool 7 (drug safety) accepts explicit arguments.
 
     The circuit breaker wraps each tool to detect repeated identical calls.
     """
@@ -149,36 +171,45 @@ def build_tools(patient_id: str, circuit_breaker: CircuitBreaker) -> list[Struct
         wrapper.__doc__ = func.__doc__
         return wrapper
 
+    # -- Patient data tools (zero-arg, populate data_store) --
+
     async def _get_medications() -> str:
         result = await get_patient_medications(patient_id)
+        data_store.medications = result
         return json.dumps(result, indent=2)
 
     async def _get_allergies() -> str:
         result = await get_patient_allergies(patient_id)
+        data_store.allergies = result
         return json.dumps(result, indent=2)
 
     async def _get_conditions() -> str:
         result = await get_patient_conditions(patient_id)
+        data_store.conditions = result
         return json.dumps(result, indent=2)
+
+    # -- Cross-reference tools (zero-arg, read from data_store) --
+
+    async def _check_drug_interactions() -> str:
+        result = await check_drug_interactions(data_store.medications)
+        return json.dumps(result, indent=2)
+
+    async def _check_allergy_conflicts() -> str:
+        result = await check_drug_allergy_conflicts(
+            data_store.medications, data_store.allergies
+        )
+        return json.dumps(result, indent=2)
+
+    async def _check_condition_contraindications() -> str:
+        result = await check_condition_contraindications(
+            data_store.medications, data_store.conditions
+        )
+        return json.dumps(result, indent=2)
+
+    # -- Deep lookup tool (requires arguments) --
 
     async def _get_drug_safety(medication_name: str, rxcui: str) -> str:
         result = await get_drug_safety_info(medication_name, rxcui)
-        return json.dumps(result, indent=2)
-
-    async def _check_allergy_conflicts(
-        medications: list[dict], allergies: list[dict]
-    ) -> str:
-        result = await check_drug_allergy_conflicts(medications, allergies)
-        return json.dumps(result, indent=2)
-
-    async def _check_drug_interactions(medications: list[dict]) -> str:
-        result = await check_drug_interactions(medications)
-        return json.dumps(result, indent=2)
-
-    async def _check_condition_contraindications(
-        medications: list[dict], conditions: list[dict]
-    ) -> str:
-        result = await check_condition_contraindications(medications, conditions)
         return json.dumps(result, indent=2)
 
     return [
@@ -220,24 +251,22 @@ def build_tools(patient_id: str, circuit_breaker: CircuitBreaker) -> list[Struct
             args_schema=DrugSafetyInput,
         ),
         StructuredTool.from_function(
-            coroutine=_wrap(_check_allergy_conflicts, "check_drug_allergy_conflicts"),
-            name="check_drug_allergy_conflicts",
-            description=(
-                "Check for conflicts between a list of medications and a list "
-                "of allergies. Uses direct name matching and drug class matching "
-                "via the RxClass API."
-            ),
-            args_schema=AllergyCheckInput,
-        ),
-        StructuredTool.from_function(
             coroutine=_wrap(_check_drug_interactions, "check_drug_interactions"),
             name="check_drug_interactions",
             description=(
                 "Check for pairwise drug-drug interactions across ALL patient "
-                "medications by cross-referencing FDA labels. Pass the full "
-                "medication list — it checks every pair automatically."
+                "medications by cross-referencing FDA labels. Uses medications "
+                "already gathered by get_patient_medications."
             ),
-            args_schema=DrugInteractionInput,
+        ),
+        StructuredTool.from_function(
+            coroutine=_wrap(_check_allergy_conflicts, "check_drug_allergy_conflicts"),
+            name="check_drug_allergy_conflicts",
+            description=(
+                "Check for conflicts between the patient's medications and "
+                "allergies. Uses data already gathered by get_patient_medications "
+                "and get_patient_allergies."
+            ),
         ),
         StructuredTool.from_function(
             coroutine=_wrap(
@@ -247,12 +276,46 @@ def build_tools(patient_id: str, circuit_breaker: CircuitBreaker) -> list[Struct
             name="check_condition_contraindications",
             description=(
                 "Check if any patient conditions conflict with medication "
-                "contraindications by searching FDA label text. Pass the full "
-                "medication and condition lists."
+                "contraindications by searching FDA label text. Uses data "
+                "already gathered by get_patient_medications and "
+                "get_patient_conditions."
             ),
-            args_schema=ConditionContraindicationInput,
         ),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Helper: count completed tool-calling rounds
+# ---------------------------------------------------------------------------
+
+
+def _count_tool_rounds(messages: list) -> int:
+    """Count completed tool-calling rounds by counting ToolMessage blocks."""
+    rounds = 0
+    in_tool_block = False
+    for msg in messages:
+        if isinstance(msg, ToolMessage):
+            if not in_tool_block:
+                rounds += 1
+                in_tool_block = True
+        else:
+            in_tool_block = False
+    return rounds
+
+
+# ---------------------------------------------------------------------------
+# Routing logic
+# ---------------------------------------------------------------------------
+
+
+def route_after_planner(state) -> str:
+    """Route planner output: tool calls → executor, else → evaluator."""
+    last_message = state["messages"][-1]
+    if hasattr(last_message, "tool_calls") and last_message.tool_calls:
+        if _count_tool_rounds(state["messages"]) >= MAX_TOOL_ROUNDS:
+            return "evaluator"  # safety cap hit, force evaluation
+        return "executor"
+    return "evaluator"  # no tool calls → planner is done, produce final report
 
 
 # ---------------------------------------------------------------------------
@@ -263,20 +326,50 @@ def build_tools(patient_id: str, circuit_breaker: CircuitBreaker) -> list[Struct
 _checkpointer = MemorySaver()
 
 
-def create_agent(patient_id: str, circuit_breaker: CircuitBreaker):
-    """Create a ReAct agent for the given patient.
+def create_agent(patient_id: str, circuit_breaker: CircuitBreaker, data_store: DataStore):
+    """Create a 3-node StateGraph agent for the given patient.
 
-    Returns a compiled LangGraph that can be invoked with messages.
+    Nodes:
+      planner   — gpt-4.1-nano, picks tools (fast)
+      executor  — ToolNode, runs tool calls (no LLM)
+      evaluator — gpt-4.1-mini, produces final response
     """
-    tools = build_tools(patient_id, circuit_breaker)
-    model = ChatOpenAI(model=MODEL)
-    return create_react_agent(model, tools, prompt=SYSTEM_PROMPT, checkpointer=_checkpointer)
+    tools = build_tools(patient_id, circuit_breaker, data_store)
+    planner_model = ChatOpenAI(model=PLANNER_MODEL).bind_tools(tools)
+    evaluator_model = ChatOpenAI(model=EVALUATOR_MODEL)
+
+    async def planner(state):
+        messages = [SystemMessage(content=PLANNER_PROMPT)] + state["messages"]
+        response = await planner_model.ainvoke(messages)
+        return {"messages": [response]}
+
+    async def evaluator(state):
+        messages = [SystemMessage(content=EVALUATOR_PROMPT)] + state["messages"]
+        response = await evaluator_model.ainvoke(messages)
+        return {"messages": [response]}
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("planner", planner)
+    graph.add_node("executor", ToolNode(tools))
+    graph.add_node("evaluator", evaluator)
+
+    graph.add_edge(START, "planner")
+    graph.add_conditional_edges(
+        "planner",
+        route_after_planner,
+        {"executor": "executor", "evaluator": "evaluator"},
+    )
+    graph.add_edge("executor", "planner")  # loop back for more tool calls
+    graph.add_edge("evaluator", END)       # evaluator always produces final output
+
+    return graph.compile(checkpointer=_checkpointer)
 
 
 async def get_history(patient_id: str, session_id: str) -> list[dict]:
     """Retrieve conversation history for a session."""
     cb = CircuitBreaker()
-    agent = create_agent(patient_id, cb)
+    ds = DataStore()
+    agent = create_agent(patient_id, cb, ds)
     state = await agent.aget_state({"configurable": {"thread_id": session_id}})
     if not state or not state.values:
         return []
@@ -306,33 +399,21 @@ async def run_agent(
     message: str,
     session_id: str = "default",
 ) -> str:
-    """Run the ReAct agent with a user message, then summarize findings.
-
-    Phase 1: ReAct agent gathers and analyzes data (with guardrails).
-    Phase 2: Summarizer LLM distills findings into key insights.
-    """
+    """Run the 3-node agent: planner → executor → evaluator loop."""
     circuit_breaker = CircuitBreaker()
-    agent = create_agent(patient_id, circuit_breaker)
+    data_store = DataStore()
+    agent = create_agent(patient_id, circuit_breaker, data_store)
     config = {
         "configurable": {"thread_id": session_id},
         "recursion_limit": RECURSION_LIMIT,
     }
 
-    # Phase 1: ReAct loop
     result = await agent.ainvoke(
         {"messages": [{"role": "user", "content": message}]},
         config=config,
     )
 
-    agent_response = result["messages"][-1].content
-
     if circuit_breaker.tripped:
         logger.warning("Circuit breaker tripped for session %s", session_id)
 
-    # Phase 2: Summarizer — distill into concise clinical findings
-    summarizer = ChatOpenAI(model=MODEL)
-    summary = await summarizer.ainvoke([
-        SystemMessage(content=SUMMARIZER_PROMPT),
-        AIMessage(content=agent_response),
-    ])
-    return summary.content
+    return result["messages"][-1].content
