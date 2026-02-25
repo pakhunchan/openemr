@@ -12,6 +12,7 @@ dependencies = [
     "langchain-openai",
     "langgraph",
     "langsmith",
+    "pyyaml",
 ]
 
 [project.optional-dependencies]

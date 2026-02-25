@@ -1,0 +1,72 @@
+[
+  {
+    "name": "Allergic disposition (finding)",
+    "category": "medication",
+    "status": "active",
+    "severity": "Severe",
+    "code": "609328004"
+  },
+  {
+    "name": "Latex (substance)",
+    "category": "medication",
+    "status": "active",
+    "severity": "Mild",
+    "code": "111088007"
+  },
+  {
+    "name": "Mold (organism)",
+    "category": "medication",
+    "status": "active",
+    "severity": "Mild",
+    "code": "84489001"
+  },
+  {
+    "name": "Animal dander (substance)",
+    "category": "medication",
+    "status": "active",
+    "severity": "Severe",
+    "code": "264287008"
+  },
+  {
+    "name": "Grass pollen (substance)",
+    "category": "medication",
+    "status": "active",
+    "severity": "Severe",
+    "code": "256277009"
+  },
+  {
+    "name": "Tree pollen (substance)",
+    "category": "medication",
+    "status": "active",
+    "severity": "Severe",
+    "code": "782576004"
+  },
+  {
+    "name": "Aspirin",
+    "category": "medication",
+    "status": "active",
+    "severity": "Severe",
+    "code": "1191"
+  },
+  {
+    "name": "Eggs (edible) (substance)",
+    "category": "medication",
+    "status": "active",
+    "severity": "Moderate",
+    "code": "102263004"
+  },
+  {
+    "name": "Tree nut (substance)",
+    "category": "medication",
+    "status": "active",
+    "severity": "Moderate",
+    "code": "442571000124108"
+  },
+  {
+    "name": "Peanut (substance)",
+    "category": "medication",
+    "status": "active",
+    "severity": "Mild",
+    "code": "762952008"
+  }
+]
