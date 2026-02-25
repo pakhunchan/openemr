@@ -146,6 +146,11 @@ class DataStore:
 # ---------------------------------------------------------------------------
 
 
+class EmptyInput(BaseModel):
+    """No arguments needed."""
+    pass
+
+
 class DrugSafetyInput(BaseModel):
     medication_name: str = Field(description="Name of the medication")
     rxcui: str = Field(description="RxNorm concept ID (RxCUI) for the medication")
@@ -182,7 +187,10 @@ def build_tools(
                     "error": f"Circuit breaker: {tool_name} called with same arguments "
                     f"{circuit_breaker.max_repeats} times. Stop and synthesize your findings."
                 })
-            return await func(*args, **filtered)
+            try:
+                return await func(*args, **filtered)
+            except Exception as e:
+                return json.dumps({"error": f"{tool_name} failed: {e}"})
         wrapper.__name__ = func.__name__
         wrapper.__doc__ = func.__doc__
         return wrapper
@@ -236,6 +244,7 @@ def build_tools(
                 "Retrieve the patient's current medications from OpenEMR. "
                 "Returns a list of medications with rxcui, name, status, and dosage."
             ),
+            args_schema=EmptyInput,
         ),
         StructuredTool.from_function(
             coroutine=_wrap(_get_allergies, "get_patient_allergies"),
@@ -245,6 +254,7 @@ def build_tools(
                 "Returns a list of allergies with name, category, status, "
                 "severity, and code."
             ),
+            args_schema=EmptyInput,
         ),
         StructuredTool.from_function(
             coroutine=_wrap(_get_conditions, "get_patient_conditions"),
@@ -254,6 +264,7 @@ def build_tools(
                 "Returns a list of conditions with name, status, onset_date, "
                 "and abatement_date."
             ),
+            args_schema=EmptyInput,
         ),
         StructuredTool.from_function(
             coroutine=_wrap(_get_drug_safety, "get_drug_safety_info"),
@@ -274,6 +285,7 @@ def build_tools(
                 "medications by cross-referencing FDA labels. Uses medications "
                 "already gathered by get_patient_medications."
             ),
+            args_schema=EmptyInput,
         ),
         StructuredTool.from_function(
             coroutine=_wrap(_check_allergy_conflicts, "check_drug_allergy_conflicts"),
@@ -283,6 +295,7 @@ def build_tools(
                 "allergies. Uses data already gathered by get_patient_medications "
                 "and get_patient_allergies."
             ),
+            args_schema=EmptyInput,
         ),
         StructuredTool.from_function(
             coroutine=_wrap(
@@ -296,6 +309,7 @@ def build_tools(
                 "already gathered by get_patient_medications and "
                 "get_patient_conditions."
             ),
+            args_schema=EmptyInput,
         ),
     ]
 
@@ -366,7 +380,7 @@ def create_agent(patient_id: str, circuit_breaker: CircuitBreaker, data_store: D
 
     graph = StateGraph(MessagesState)
     graph.add_node("planner", planner)
-    graph.add_node("executor", ToolNode(tools))
+    graph.add_node("executor", ToolNode(tools, handle_tool_errors=True))
     graph.add_node("evaluator", evaluator)
 
     graph.add_edge(START, "planner")
