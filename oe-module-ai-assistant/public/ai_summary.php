@@ -18,6 +18,38 @@ use OpenEMR\OeUI\OemrUI;
 <head>
     <?php Header::setupHeader(); ?>
     <title><?php echo xlt('AI Summary'); ?></title>
+    <style>
+        .resizable-table {
+            table-layout: fixed;
+            width: 100%;
+            max-width: 100%;
+        }
+        .collapse > .card-body {
+            overflow: hidden;
+        }
+        .resizable-table th,
+        .resizable-table td {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .resizable-table th {
+            position: relative;
+        }
+        .resizable-table th::after {
+            content: '';
+            position: absolute;
+            right: 0;
+            top: 0;
+            bottom: 0;
+            width: 4px;
+            cursor: col-resize;
+            background: transparent;
+        }
+        .resizable-table th:hover::after {
+            background: rgba(0, 0, 0, 0.1);
+        }
+    </style>
     <?php
     $arrOeUiSettings = [
         'heading_title' => xl('AI Summary'),
@@ -56,51 +88,51 @@ use OpenEMR\OeUI\OemrUI;
                         </div>
                         <div class="collapse" id="sectionMedications">
                             <div class="card-body small p-0">
-                                <table class="table table-sm table-hover mb-0">
+                                <table class="table table-sm table-hover mb-0 resizable-table">
                                     <thead class="thead-light">
                                         <tr>
                                             <th>Medication</th>
-                                            <th>Dose</th>
-                                            <th>Frequency</th>
-                                            <th>Prescriber</th>
+                                            <th>Dosage</th>
+                                            <th>Requester</th>
+                                            <th>Authored On</th>
                                             <th>Status</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         <tr>
-                                            <td>Warfarin</td>
-                                            <td>5 mg</td>
-                                            <td>Once daily</td>
+                                            <td>lisinopril 10 MG Oral Tablet</td>
+                                            <td>Take one tablet by mouth once daily</td>
                                             <td>Dr. Smith</td>
-                                            <td><span class="badge badge-success">Active</span></td>
+                                            <td>2026-02-24</td>
+                                            <td><span class="badge badge-success">active</span></td>
                                         </tr>
                                         <tr>
-                                            <td>Metformin</td>
-                                            <td>500 mg</td>
-                                            <td>Twice daily</td>
+                                            <td>metformin hydrochloride 500 MG Oral Tablet</td>
+                                            <td>Take one tablet by mouth twice daily with meals</td>
+                                            <td>Dr. Smith</td>
+                                            <td>2026-02-24</td>
+                                            <td><span class="badge badge-success">active</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td>atorvastatin calcium 20 MG Oral Tablet</td>
+                                            <td>Take one tablet by mouth at bedtime</td>
                                             <td>Dr. Patel</td>
-                                            <td><span class="badge badge-success">Active</span></td>
+                                            <td>2026-02-24</td>
+                                            <td><span class="badge badge-success">active</span></td>
                                         </tr>
                                         <tr>
-                                            <td>Lisinopril</td>
-                                            <td>10 mg</td>
-                                            <td>Once daily</td>
-                                            <td>Dr. Smith</td>
-                                            <td><span class="badge badge-success">Active</span></td>
+                                            <td>Amoxicillin 500 MG Oral Tablet</td>
+                                            <td>&mdash;</td>
+                                            <td>&mdash;</td>
+                                            <td>2025-04-13</td>
+                                            <td><span class="badge badge-secondary">completed</span></td>
                                         </tr>
                                         <tr>
-                                            <td>Atorvastatin</td>
-                                            <td>20 mg</td>
-                                            <td>Once daily at bedtime</td>
-                                            <td>Dr. Patel</td>
-                                            <td><span class="badge badge-success">Active</span></td>
-                                        </tr>
-                                        <tr class="table-warning">
-                                            <td>Aspirin</td>
-                                            <td>81 mg</td>
-                                            <td>Once daily</td>
-                                            <td>Dr. Smith</td>
-                                            <td><span class="badge badge-warning">Under Review</span></td>
+                                            <td>Acetaminophen 160 MG Chewable Tablet</td>
+                                            <td>&mdash;</td>
+                                            <td>&mdash;</td>
+                                            <td>2025-04-13</td>
+                                            <td><span class="badge badge-secondary">completed</span></td>
                                         </tr>
                                     </tbody>
                                 </table>
@@ -115,12 +147,43 @@ use OpenEMR\OeUI\OemrUI;
                             </div>
                         </div>
                         <div class="collapse" id="sectionAllergies">
-                            <div class="card-body small">
-                                <ul class="mb-0">
-                                    <li><strong>Penicillin</strong> — Rash, hives (confirmed). Severity: <span class="badge badge-danger">High</span></li>
-                                    <li><strong>Sulfa drugs</strong> — Anaphylaxis (confirmed). Severity: <span class="badge badge-danger">High</span></li>
-                                    <li><strong>Latex</strong> — Contact dermatitis (suspected). Severity: <span class="badge badge-warning">Moderate</span></li>
-                                </ul>
+                            <div class="card-body small p-0">
+                                <table class="table table-sm table-hover mb-0 resizable-table">
+                                    <thead class="thead-light">
+                                        <tr>
+                                            <th>Allergen</th>
+                                            <th>Reaction</th>
+                                            <th>Criticality</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td>Penicillin V</td>
+                                            <td>Hives</td>
+                                            <td><span class="badge badge-danger">high</span></td>
+                                            <td><span class="badge badge-success">active</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td>Aspirin</td>
+                                            <td>Severe</td>
+                                            <td><span class="badge badge-danger">high</span></td>
+                                            <td><span class="badge badge-success">active</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td>Latex (substance)</td>
+                                            <td>Mild</td>
+                                            <td><span class="badge badge-success">low</span></td>
+                                            <td><span class="badge badge-success">active</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td>Fish (substance)</td>
+                                            <td>Moderate</td>
+                                            <td><span class="badge badge-success">low</span></td>
+                                            <td><span class="badge badge-success">active</span></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
                     </div>
@@ -132,14 +195,49 @@ use OpenEMR\OeUI\OemrUI;
                             </div>
                         </div>
                         <div class="collapse" id="sectionConditions">
-                            <div class="card-body small">
-                                <ul class="mb-0">
-                                    <li><strong>Type 2 Diabetes Mellitus</strong> — Diagnosed 2019. HbA1c: 7.2% (last checked 2026-01-15)</li>
-                                    <li><strong>Hypertension</strong> — Diagnosed 2018. BP: 138/85 mmHg (last visit)</li>
-                                    <li><strong>Hyperlipidemia</strong> — Diagnosed 2020. LDL: 112 mg/dL (target &lt;100)</li>
-                                    <li><strong>Atrial Fibrillation</strong> — Diagnosed 2021. On anticoagulation therapy</li>
-                                    <li><strong>Osteoarthritis</strong> — Bilateral knees. Managing with physical therapy</li>
-                                </ul>
+                            <div class="card-body small p-0">
+                                <table class="table table-sm table-hover mb-0 resizable-table">
+                                    <thead class="thead-light">
+                                        <tr>
+                                            <th>Condition</th>
+                                            <th>Onset Date</th>
+                                            <th>Resolved Date</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td>Essential hypertension (disorder)</td>
+                                            <td>2014-12-05</td>
+                                            <td>&mdash;</td>
+                                            <td><span class="badge badge-success">active</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td>Prediabetes (finding)</td>
+                                            <td>2014-09-05</td>
+                                            <td>&mdash;</td>
+                                            <td><span class="badge badge-success">active</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td>Body mass index 30+ - obesity (finding)</td>
+                                            <td>2014-09-05</td>
+                                            <td>&mdash;</td>
+                                            <td><span class="badge badge-success">active</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td>Acute viral pharyngitis (disorder)</td>
+                                            <td>2025-01-15</td>
+                                            <td>2025-01-28</td>
+                                            <td><span class="badge badge-secondary">inactive</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td>Social isolation (finding)</td>
+                                            <td>2002-11-22</td>
+                                            <td>2020-01-03</td>
+                                            <td><span class="badge badge-secondary">inactive</span></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
                     </div>
@@ -147,5 +245,63 @@ use OpenEMR\OeUI\OemrUI;
             </div>
         </div>
     </div>
+    <script>
+        (function () {
+            function initResizable(table) {
+                if (table.dataset.resizeInit) return;
+                table.dataset.resizeInit = '1';
+
+                var headers = Array.from(table.querySelectorAll('th'));
+                var tableWidth = table.getBoundingClientRect().width;
+
+                // Capture raw widths, then normalize so they sum to exactly the table width
+                var rawWidths = headers.map(function (th) {
+                    return th.getBoundingClientRect().width;
+                });
+                var rawTotal = rawWidths.reduce(function (sum, w) { return sum + w; }, 0);
+
+                headers.forEach(function (th, i) {
+                    th.style.width = (rawWidths[i] / rawTotal * tableWidth) + 'px';
+                });
+
+                headers.forEach(function (th, i) {
+                    th.addEventListener('mousedown', function (e) {
+                        var rect = th.getBoundingClientRect();
+                        if (e.clientX < rect.right - 4) return;
+
+                        var startX = e.clientX;
+                        var startWidth = th.getBoundingClientRect().width;
+                        var nextTh = headers[i + 1];
+                        var nextWidth = nextTh ? nextTh.getBoundingClientRect().width : 0;
+                        e.preventDefault();
+
+                        function onMouseMove(e) {
+                            var delta = e.clientX - startX;
+                            var newWidth = startWidth + delta;
+                            var newNextWidth = nextWidth - delta;
+                            if (newWidth > 30 && (!nextTh || newNextWidth > 30)) {
+                                th.style.width = newWidth + 'px';
+                                if (nextTh) nextTh.style.width = newNextWidth + 'px';
+                            }
+                        }
+
+                        function onMouseUp() {
+                            document.removeEventListener('mousemove', onMouseMove);
+                            document.removeEventListener('mouseup', onMouseUp);
+                        }
+
+                        document.addEventListener('mousemove', onMouseMove);
+                        document.addEventListener('mouseup', onMouseUp);
+                    });
+                });
+            }
+
+            // Initialize when collapse sections are shown (tables start hidden, so offsetWidth=0 at load)
+            $('.collapse').on('shown.bs.collapse', function () {
+                var table = this.querySelector('.resizable-table');
+                if (table) initResizable(table);
+            });
+        })();
+    </script>
 </body>
 </html>
