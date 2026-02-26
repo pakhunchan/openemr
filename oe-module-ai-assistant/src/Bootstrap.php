@@ -83,6 +83,18 @@ class Bootstrap
         $tab->requirement = 0;
 
         $menu[] = $tab;
+
+        $tab2 = new \stdClass();
+        $tab2->label = xlt("UI Showcase");
+        $tab2->menu_id = "ui_showcase";
+        $tab2->target = "main";
+        $tab2->on_click = "top.restoreSession()";
+        $tab2->url = $GLOBALS['webroot'] . self::MODULE_PATH . "/public/ui_showcase.php";
+        $tab2->pid = "false";
+        $tab2->children = [];
+        $tab2->requirement = 0;
+        $menu[] = $tab2;
+
         $event->setMenu($menu);
         return $event;
     }
