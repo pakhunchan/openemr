@@ -1,0 +1,20 @@
+{
+    "name": "openemr/oe-module-ai-assistant",
+    "description": "AI-powered medication safety assistant for OpenEMR",
+    "type": "openemr-module",
+    "license": "GPL-3.0-or-later",
+    "require": {
+        "php": ">=8.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "OpenEMR\\Modules\\AiAssistant\\": "src/"
+        }
+    },
+    "extra": {
+        "openemr": {
+            "type": "custom-module",
+            "directory": "oe-module-ai-assistant"
+        }
+    }
+}
