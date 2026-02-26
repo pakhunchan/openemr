@@ -95,6 +95,17 @@ class Bootstrap
         $tab2->requirement = 0;
         $menu[] = $tab2;
 
+        $tab3 = new \stdClass();
+        $tab3->label = xlt("Test");
+        $tab3->menu_id = "test_chat";
+        $tab3->target = "main";
+        $tab3->on_click = "top.restoreSession()";
+        $tab3->url = $GLOBALS['webroot'] . self::MODULE_PATH . "/public/test_chat.php";
+        $tab3->pid = "false";
+        $tab3->children = [];
+        $tab3->requirement = 0;
+        $menu[] = $tab3;
+
         $event->setMenu($menu);
         return $event;
     }
