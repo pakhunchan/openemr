@@ -114,11 +114,11 @@ $condResults = sqlStatement($condSql, [$pid]);
                                 <table class="table table-sm table-hover mb-0 resizable-table">
                                     <thead class="thead-light">
                                         <tr>
-                                            <th>Medication</th>
-                                            <th>Dosage</th>
-                                            <th>Requester</th>
-                                            <th>Authored On</th>
-                                            <th>Status</th>
+                                            <th style="width: 28%">Medication</th>
+                                            <th style="width: 30%">Dosage</th>
+                                            <th style="width: 17%">Requester</th>
+                                            <th style="width: 15%">Authored On</th>
+                                            <th style="width: 10%">Status</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -160,10 +160,10 @@ $condResults = sqlStatement($condSql, [$pid]);
                                 <table class="table table-sm table-hover mb-0 resizable-table">
                                     <thead class="thead-light">
                                         <tr>
-                                            <th>Allergen</th>
-                                            <th>Reaction</th>
-                                            <th>Severity</th>
-                                            <th>Status</th>
+                                            <th style="width: 35%">Allergen</th>
+                                            <th style="width: 30%">Reaction</th>
+                                            <th style="width: 25%">Severity</th>
+                                            <th style="width: 10%">Status</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -205,10 +205,10 @@ $condResults = sqlStatement($condSql, [$pid]);
                                 <table class="table table-sm table-hover mb-0 resizable-table">
                                     <thead class="thead-light">
                                         <tr>
-                                            <th>Condition</th>
-                                            <th>Onset Date</th>
-                                            <th>Resolved Date</th>
-                                            <th>Status</th>
+                                            <th style="width: 50%">Condition</th>
+                                            <th style="width: 20%">Onset Date</th>
+                                            <th style="width: 20%">Resolved Date</th>
+                                            <th style="width: 10%">Status</th>
                                         </tr>
                                     </thead>
                                     <tbody>
