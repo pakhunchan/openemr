@@ -96,11 +96,11 @@ class Bootstrap
         $menu[] = $tab2;
 
         $tab3 = new \stdClass();
-        $tab3->label = xlt("Test");
-        $tab3->menu_id = "test_chat";
+        $tab3->label = xlt("AI Summary");
+        $tab3->menu_id = "ai_summary";
         $tab3->target = "main";
         $tab3->on_click = "top.restoreSession()";
-        $tab3->url = $GLOBALS['webroot'] . self::MODULE_PATH . "/public/test_chat.php";
+        $tab3->url = $GLOBALS['webroot'] . self::MODULE_PATH . "/public/ai_summary.php";
         $tab3->pid = "false";
         $tab3->children = [];
         $tab3->requirement = 0;
