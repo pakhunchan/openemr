@@ -9,10 +9,33 @@
  */
 
 require_once dirname(__FILE__, 5) . '/globals.php';
+require_once("{$GLOBALS['fileroot']}/library/options.inc.php");
+require_once("{$GLOBALS['fileroot']}/library/formatting.inc.php");
 
 use OpenEMR\Core\Header;
 use OpenEMR\Menu\PatientMenuRole;
 use OpenEMR\OeUI\OemrUI;
+
+// Medications: from prescriptions table with provider name
+$medSql = "SELECT p.drug, p.drug_dosage_instructions, p.start_date, p.active,
+            CONCAT(u.fname, ' ', u.lname) AS provider_name
+           FROM prescriptions p
+           LEFT JOIN users u ON p.provider_id = u.id
+           WHERE p.patient_id = ?
+           ORDER BY p.date_added DESC";
+$medResults = sqlStatement($medSql, [$pid]);
+
+// Allergies: from lists table
+$allergySql = "SELECT title, reaction, severity_al, enddate
+               FROM lists WHERE pid = ? AND type = 'allergy'
+               ORDER BY begdate DESC";
+$allergyResults = sqlStatement($allergySql, [$pid]);
+
+// Conditions: from lists table
+$condSql = "SELECT title, begdate, enddate
+            FROM lists WHERE pid = ? AND type = 'medical_problem'
+            ORDER BY begdate DESC";
+$condResults = sqlStatement($condSql, [$pid]);
 ?>
 <html>
 <head>
@@ -99,41 +122,27 @@ use OpenEMR\OeUI\OemrUI;
                                         </tr>
                                     </thead>
                                     <tbody>
+                                        <?php
+                                        $medCount = 0;
+                                        while ($row = sqlFetchArray($medResults)) {
+                                            $medCount++;
+                                            $status = $row['active'] ? 'active' : 'completed';
+                                            $badgeClass = $row['active'] ? 'badge-success' : 'badge-secondary';
+                                            $dosage = !empty($row['drug_dosage_instructions']) ? text($row['drug_dosage_instructions']) : '&mdash;';
+                                            $provider = !empty(trim($row['provider_name'] ?? '')) ? text($row['provider_name']) : '&mdash;';
+                                            $startDate = !empty($row['start_date']) ? text(oeFormatShortDate($row['start_date'])) : '&mdash;';
+                                            ?>
                                         <tr>
-                                            <td>lisinopril 10 MG Oral Tablet</td>
-                                            <td>Take one tablet by mouth once daily</td>
-                                            <td>Dr. Smith</td>
-                                            <td>2026-02-24</td>
-                                            <td><span class="badge badge-success">active</span></td>
+                                            <td><?php echo text($row['drug']); ?></td>
+                                            <td><?php echo $dosage; ?></td>
+                                            <td><?php echo $provider; ?></td>
+                                            <td><?php echo $startDate; ?></td>
+                                            <td><span class="badge <?php echo $badgeClass; ?>"><?php echo text($status); ?></span></td>
                                         </tr>
-                                        <tr>
-                                            <td>metformin hydrochloride 500 MG Oral Tablet</td>
-                                            <td>Take one tablet by mouth twice daily with meals</td>
-                                            <td>Dr. Smith</td>
-                                            <td>2026-02-24</td>
-                                            <td><span class="badge badge-success">active</span></td>
-                                        </tr>
-                                        <tr>
-                                            <td>atorvastatin calcium 20 MG Oral Tablet</td>
-                                            <td>Take one tablet by mouth at bedtime</td>
-                                            <td>Dr. Patel</td>
-                                            <td>2026-02-24</td>
-                                            <td><span class="badge badge-success">active</span></td>
-                                        </tr>
-                                        <tr>
-                                            <td>Amoxicillin 500 MG Oral Tablet</td>
-                                            <td>&mdash;</td>
-                                            <td>&mdash;</td>
-                                            <td>2025-04-13</td>
-                                            <td><span class="badge badge-secondary">completed</span></td>
-                                        </tr>
-                                        <tr>
-                                            <td>Acetaminophen 160 MG Chewable Tablet</td>
-                                            <td>&mdash;</td>
-                                            <td>&mdash;</td>
-                                            <td>2025-04-13</td>
-                                            <td><span class="badge badge-secondary">completed</span></td>
-                                        </tr>
+                                        <?php } ?>
+                                        <?php if ($medCount === 0) { ?>
+                                        <tr><td colspan="5" class="text-center text-muted py-3"><?php echo xlt('No records found'); ?></td></tr>
+                                        <?php } ?>
                                     </tbody>
                                 </table>
                             </div>
@@ -153,35 +162,32 @@ use OpenEMR\OeUI\OemrUI;
                                         <tr>
                                             <th>Allergen</th>
                                             <th>Reaction</th>
-                                            <th>Criticality</th>
+                                            <th>Severity</th>
                                             <th>Status</th>
                                         </tr>
                                     </thead>
                                     <tbody>
+                                        <?php
+                                        $allergyCount = 0;
+                                        $highSeverities = ['severe', 'life_threatening_severity', 'fatal'];
+                                        while ($row = sqlFetchArray($allergyResults)) {
+                                            $allergyCount++;
+                                            $status = empty($row['enddate']) ? 'active' : 'inactive';
+                                            $statusBadge = empty($row['enddate']) ? 'badge-success' : 'badge-secondary';
+                                            $reactionText = !empty($row['reaction']) ? getListItemTitle('reaction', $row['reaction']) : '';
+                                            $severityText = !empty($row['severity_al']) ? getListItemTitle('severity_ccda', $row['severity_al']) : '';
+                                            $severityBadge = in_array($row['severity_al'], $highSeverities) ? 'badge-danger' : 'badge-success';
+                                            ?>
                                         <tr>
-                                            <td>Penicillin V</td>
-                                            <td>Hives</td>
-                                            <td><span class="badge badge-danger">high</span></td>
-                                            <td><span class="badge badge-success">active</span></td>
+                                            <td><?php echo text($row['title']); ?></td>
+                                            <td><?php echo !empty($reactionText) ? text($reactionText) : '&mdash;'; ?></td>
+                                            <td><?php echo !empty($severityText) ? '<span class="badge ' . $severityBadge . '">' . text($severityText) . '</span>' : '&mdash;'; ?></td>
+                                            <td><span class="badge <?php echo $statusBadge; ?>"><?php echo text($status); ?></span></td>
                                         </tr>
-                                        <tr>
-                                            <td>Aspirin</td>
-                                            <td>Severe</td>
-                                            <td><span class="badge badge-danger">high</span></td>
-                                            <td><span class="badge badge-success">active</span></td>
-                                        </tr>
-                                        <tr>
-                                            <td>Latex (substance)</td>
-                                            <td>Mild</td>
-                                            <td><span class="badge badge-success">low</span></td>
-                                            <td><span class="badge badge-success">active</span></td>
-                                        </tr>
-                                        <tr>
-                                            <td>Fish (substance)</td>
-                                            <td>Moderate</td>
-                                            <td><span class="badge badge-success">low</span></td>
-                                            <td><span class="badge badge-success">active</span></td>
-                                        </tr>
+                                        <?php } ?>
+                                        <?php if ($allergyCount === 0) { ?>
+                                        <tr><td colspan="4" class="text-center text-muted py-3"><?php echo xlt('No records found'); ?></td></tr>
+                                        <?php } ?>
                                     </tbody>
                                 </table>
                             </div>
@@ -206,36 +212,25 @@ use OpenEMR\OeUI\OemrUI;
                                         </tr>
                                     </thead>
                                     <tbody>
+                                        <?php
+                                        $condCount = 0;
+                                        while ($row = sqlFetchArray($condResults)) {
+                                            $condCount++;
+                                            $status = empty($row['enddate']) ? 'active' : 'inactive';
+                                            $statusBadge = empty($row['enddate']) ? 'badge-success' : 'badge-secondary';
+                                            $onsetDate = !empty($row['begdate']) ? text(oeFormatShortDate($row['begdate'])) : '&mdash;';
+                                            $resolvedDate = !empty($row['enddate']) ? text(oeFormatShortDate($row['enddate'])) : '&mdash;';
+                                            ?>
                                         <tr>
-                                            <td>Essential hypertension (disorder)</td>
-                                            <td>2014-12-05</td>
-                                            <td>&mdash;</td>
-                                            <td><span class="badge badge-success">active</span></td>
+                                            <td><?php echo text($row['title']); ?></td>
+                                            <td><?php echo $onsetDate; ?></td>
+                                            <td><?php echo $resolvedDate; ?></td>
+                                            <td><span class="badge <?php echo $statusBadge; ?>"><?php echo text($status); ?></span></td>
                                         </tr>
-                                        <tr>
-                                            <td>Prediabetes (finding)</td>
-                                            <td>2014-09-05</td>
-                                            <td>&mdash;</td>
-                                            <td><span class="badge badge-success">active</span></td>
-                                        </tr>
-                                        <tr>
-                                            <td>Body mass index 30+ - obesity (finding)</td>
-                                            <td>2014-09-05</td>
-                                            <td>&mdash;</td>
-                                            <td><span class="badge badge-success">active</span></td>
-                                        </tr>
-                                        <tr>
-                                            <td>Acute viral pharyngitis (disorder)</td>
-                                            <td>2025-01-15</td>
-                                            <td>2025-01-28</td>
-                                            <td><span class="badge badge-secondary">inactive</span></td>
-                                        </tr>
-                                        <tr>
-                                            <td>Social isolation (finding)</td>
-                                            <td>2002-11-22</td>
-                                            <td>2020-01-03</td>
-                                            <td><span class="badge badge-secondary">inactive</span></td>
-                                        </tr>
+                                        <?php } ?>
+                                        <?php if ($condCount === 0) { ?>
+                                        <tr><td colspan="4" class="text-center text-muted py-3"><?php echo xlt('No records found'); ?></td></tr>
+                                        <?php } ?>
                                     </tbody>
                                 </table>
                             </div>
