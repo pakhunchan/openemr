@@ -84,28 +84,6 @@ class Bootstrap
 
         $menu[] = $tab;
 
-        $tab2 = new \stdClass();
-        $tab2->label = xlt("UI Showcase");
-        $tab2->menu_id = "ui_showcase";
-        $tab2->target = "main";
-        $tab2->on_click = "top.restoreSession()";
-        $tab2->url = $GLOBALS['webroot'] . self::MODULE_PATH . "/public/ui_showcase.php";
-        $tab2->pid = "false";
-        $tab2->children = [];
-        $tab2->requirement = 0;
-        $menu[] = $tab2;
-
-        $tab3 = new \stdClass();
-        $tab3->label = xlt("AI Summary");
-        $tab3->menu_id = "ai_summary";
-        $tab3->target = "main";
-        $tab3->on_click = "top.restoreSession()";
-        $tab3->url = $GLOBALS['webroot'] . self::MODULE_PATH . "/public/ai_summary.php";
-        $tab3->pid = "false";
-        $tab3->children = [];
-        $tab3->requirement = 0;
-        $menu[] = $tab3;
-
         $event->setMenu($menu);
         return $event;
     }
