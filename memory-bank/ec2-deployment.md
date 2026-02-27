@@ -1,18 +1,31 @@
 # EC2 Hotfix & Maintenance Procedures
 
-These procedures are for **updating an existing EC2 deployment** (pushing code fixes, re-bootstrapping tokens, debugging). For provisioning new infrastructure from scratch, see `deploy/infra/` (CDK stacks) and `deploy/infra/lib/app-stack-v2.ts` (user data bootstrap).
+These procedures are for **updating an existing EC2 deployment** (pushing code fixes, re-bootstrapping tokens, debugging). For provisioning new infrastructure from scratch, see [new-ec2-deployment.md](new-ec2-deployment.md).
 
 ## Connection Details
 
-- **Instance IP:** `35.89.121.172`
-- **Instance ID:** `i-0c1200e77873c029a`
-- **SSH key:** `/tmp/openemr-key.pem`
-- **Public URL:** `https://openemr.pakhunchan.com`
+### V2 (current production)
+- **Instance IP:** `34.223.2.89`
+- **Instance ID:** `i-052f9510e492a70f2`
+- **SSH key:** `/tmp/openemr-v2-key.pem`
+- **Public URL:** `https://openemr-v2.pakhunchan.com`
+- **Admin password:** see `/home/ec2-user/app/deploy/.env` (`OE_PASS` field)
 - **App directory on EC2:** `/home/ec2-user/app/`
 - **Docker compose dir:** `/home/ec2-user/app/deploy/`
 
 ```bash
-# SSH access
+# SSH access (V2)
+ssh -i /tmp/openemr-v2-key.pem ec2-user@34.223.2.89
+```
+
+### V1 (legacy)
+- **Instance IP:** `35.89.121.172`
+- **Instance ID:** `i-0c1200e77873c029a`
+- **SSH key:** `/tmp/openemr-key.pem`
+- **Public URL:** `https://openemr.pakhunchan.com`
+
+```bash
+# SSH access (V1)
 ssh -i /tmp/openemr-key.pem ec2-user@35.89.121.172
 
 # SSM access (no key needed)
@@ -43,7 +56,39 @@ The ai-agent stores its OAuth tokens on a Docker **named volume** at `/data/.env
 
 ## Deploying Code Changes to oe-module-ai-assistant
 
-Since the module is bind-mounted, just update the files on the EC2 host:
+Since the module is bind-mounted, just update the files on the EC2 host. No container restart needed — changes are live on the next HTTP request.
+
+### Quick reference: pushing file updates (bind mount already exists)
+
+When the bind mount is already configured in `docker-compose.yml`, deploying is just SCP + cp. No Docker or compose changes needed.
+
+```bash
+# Single file
+scp -i $KEY -o StrictHostKeyChecking=no \
+  ./oe-module-ai-assistant/path/to/File.php \
+  ec2-user@$IP:/tmp/File.php
+ssh -i $KEY ec2-user@$IP \
+  'sudo cp /tmp/File.php /home/ec2-user/app/oe-module-ai-assistant/path/to/File.php'
+
+# Multiple files / whole directory
+scp -r -i $KEY -o StrictHostKeyChecking=no \
+  ./oe-module-ai-assistant/ \
+  ec2-user@$IP:/tmp/oe-module-ai-assistant/
+ssh -i $KEY ec2-user@$IP \
+  'sudo cp -r /tmp/oe-module-ai-assistant/ /home/ec2-user/app/oe-module-ai-assistant/'
+```
+
+Verify the file landed inside the container:
+
+```bash
+ssh -i $KEY ec2-user@$IP \
+  'sudo docker compose -f /home/ec2-user/app/deploy/docker-compose.yml exec -T openemr \
+    cat /var/www/localhost/htdocs/openemr/interface/modules/custom_modules/oe-module-ai-assistant/path/to/File.php'
+```
+
+**Why this works:** The bind mount in `docker-compose.yml` maps the host directory directly into the container. Updating files on the host is immediately reflected inside the container. PHP is re-read on each request, so there's zero downtime.
+
+### Full example (V1)
 
 ```bash
 # Step 1: SCP files to /tmp (can't SCP directly due to permissions)
@@ -59,10 +104,6 @@ ssh -i /tmp/openemr-key.pem ec2-user@35.89.121.172 \
 ssh -i /tmp/openemr-key.pem ec2-user@35.89.121.172 \
   'sudo docker compose -f /home/ec2-user/app/deploy/docker-compose.yml exec openemr cat /var/www/localhost/htdocs/openemr/interface/modules/custom_modules/oe-module-ai-assistant/openemr.bootstrap.php'
 ```
-
-For multiple files, `scp -r` the whole directory to `/tmp/` then `sudo cp -r`.
-
-No container restart is needed — changes are live on the next HTTP request.
 
 ## Bootstrapping OAuth Tokens for the AI Agent
 
