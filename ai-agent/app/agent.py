@@ -1,13 +1,12 @@
-"""3-node LangGraph agent: planner (fast) → executor → evaluator."""
+"""5-node LangGraph agent: input_guard → planner (fast) → executor → evaluator → verifier."""
 
 import inspect
 import json
 import logging
+from dataclasses import asdict, dataclass, field
 from hashlib import md5
 
-from dataclasses import dataclass, field
-
-from langchain_core.messages import SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import MemorySaver
@@ -26,6 +25,11 @@ from app.tools.patient_data import (
     get_patient_conditions,
     get_patient_medications,
 )
+from app.verification import (
+    format_verification_footer,
+    run_verification,
+    screen_input,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +40,8 @@ class AgentResult:
 
     response: str
     tools_called: list[str] = field(default_factory=list)
+    verification: dict = field(default_factory=dict)
+    blocked: bool = False
 
 
 PLANNER_PROMPT = """\
@@ -139,6 +145,8 @@ class DataStore:
         self.medications: list[dict] = []
         self.allergies: list[dict] = []
         self.conditions: list[dict] = []
+        self.input_screen_result = None   # InputScreenResult from input guard
+        self.verification_result = None   # VerificationResult from verifier
 
 
 # ---------------------------------------------------------------------------
@@ -348,6 +356,14 @@ def route_after_planner(state) -> str:
     return "evaluator"  # no tool calls → planner is done, produce final report
 
 
+def route_after_guard(state) -> str:
+    """If input_guard added an AI message (refusal), go to END. Otherwise, planner."""
+    last = state["messages"][-1]
+    if isinstance(last, AIMessage):
+        return END
+    return "planner"
+
+
 # ---------------------------------------------------------------------------
 # Agent creation and execution
 # ---------------------------------------------------------------------------
@@ -357,16 +373,36 @@ _checkpointer = MemorySaver()
 
 
 def create_agent(patient_id: str, circuit_breaker: CircuitBreaker, data_store: DataStore):
-    """Create a 3-node StateGraph agent for the given patient.
+    """Create a 5-node StateGraph agent for the given patient.
 
     Nodes:
-      planner   — gpt-4.1-nano, picks tools (fast)
-      executor  — ToolNode, runs tool calls (no LLM)
-      evaluator — gpt-4.1-mini, produces final response
+      input_guard — screens user input (adversarial/safety/domain filters)
+      planner     — gpt-4.1-nano, picks tools (fast)
+      executor    — ToolNode, runs tool calls (no LLM)
+      evaluator   — gpt-4.1-mini, produces final response
+      verifier    — validates evaluator output (hallucination/confidence/constraints)
     """
     tools = build_tools(patient_id, circuit_breaker, data_store)
     planner_model = ChatOpenAI(model=PLANNER_MODEL).bind_tools(tools)
     evaluator_model = ChatOpenAI(model=EVALUATOR_MODEL)
+
+    async def input_guard(state):
+        # Extract the last human message
+        user_msg = ""
+        for msg in reversed(state["messages"]):
+            if hasattr(msg, "type") and msg.type == "human":
+                user_msg = msg.content
+                break
+            elif isinstance(msg, dict) and msg.get("role") == "user":
+                user_msg = msg["content"]
+                break
+
+        result = await screen_input(user_msg)
+        data_store.input_screen_result = result
+
+        if not result.allowed:
+            return {"messages": [AIMessage(content=result.refusal_message)]}
+        return {"messages": []}
 
     async def planner(state):
         messages = [SystemMessage(content=PLANNER_PROMPT)] + state["messages"]
@@ -378,19 +414,59 @@ def create_agent(patient_id: str, circuit_breaker: CircuitBreaker, data_store: D
         response = await evaluator_model.ainvoke(messages)
         return {"messages": [response]}
 
+    async def verifier(state):
+        # Extract the evaluator response (last AI message)
+        evaluator_response = ""
+        for msg in reversed(state["messages"]):
+            if isinstance(msg, AIMessage):
+                evaluator_response = msg.content
+                break
+
+        # Extract tool messages
+        tool_msgs = [
+            msg.content
+            for msg in state["messages"]
+            if isinstance(msg, ToolMessage)
+        ]
+
+        # Extract tool names from circuit breaker history
+        tools_called = sorted(
+            {key.rsplit(":", 1)[0] for key in circuit_breaker.call_history}
+        )
+
+        # Run all verification checks
+        result = await run_verification(
+            evaluator_response, tool_msgs, data_store, tools_called,
+        )
+        data_store.verification_result = result
+
+        # Append verification footer to response
+        footer = format_verification_footer(result)
+        updated = evaluator_response + footer
+
+        return {"messages": [AIMessage(content=updated)]}
+
     graph = StateGraph(MessagesState)
+    graph.add_node("input_guard", input_guard)
     graph.add_node("planner", planner)
     graph.add_node("executor", ToolNode(tools, handle_tool_errors=True))
     graph.add_node("evaluator", evaluator)
+    graph.add_node("verifier", verifier)
 
-    graph.add_edge(START, "planner")
+    graph.add_edge(START, "input_guard")
+    graph.add_conditional_edges(
+        "input_guard",
+        route_after_guard,
+        {"planner": "planner", END: END},
+    )
     graph.add_conditional_edges(
         "planner",
         route_after_planner,
         {"executor": "executor", "evaluator": "evaluator"},
     )
-    graph.add_edge("executor", "planner")  # loop back for more tool calls
-    graph.add_edge("evaluator", END)       # evaluator always produces final output
+    graph.add_edge("executor", "planner")      # loop back for more tool calls
+    graph.add_edge("evaluator", "verifier")    # evaluator → verifier
+    graph.add_edge("verifier", END)            # verifier always produces final output
 
     return graph.compile(checkpointer=_checkpointer)
 
@@ -449,7 +525,18 @@ async def run_agent(
     # Extract unique tool names from circuit breaker history (strip arg hash suffix)
     tools_called = sorted({key.rsplit(":", 1)[0] for key in circuit_breaker.call_history})
 
+    # Build verification dict from DataStore
+    verification = {}
+    if data_store.verification_result is not None:
+        verification = asdict(data_store.verification_result)
+    blocked = (
+        data_store.input_screen_result is not None
+        and not data_store.input_screen_result.allowed
+    )
+
     return AgentResult(
         response=result["messages"][-1].content,
         tools_called=tools_called,
+        verification=verification,
+        blocked=blocked,
     )
