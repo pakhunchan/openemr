@@ -1,0 +1,10 @@
+infra-ecs/cdk.out
+infra-ecs/node_modules
+infra-rds/cdk.out
+infra-rds/node_modules
+deploy/infra/cdk.out
+deploy/infra/node_modules
+openemr/
+misc/
+.git
+*.md

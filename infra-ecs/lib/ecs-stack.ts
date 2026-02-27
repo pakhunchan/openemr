@@ -9,6 +9,7 @@ import * as route53Targets from 'aws-cdk-lib/aws-route53-targets';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
+import * as path from 'path';
 
 const DOMAIN_NAME = 'pakhunchan.com';
 const APP_SUBDOMAIN = 'openemr-ecs';
@@ -188,7 +189,20 @@ export class EcsStack extends cdk.Stack {
     ].join('\n');
 
     const container = taskDef.addContainer('OpenemrContainer', {
-      image: ecs.ContainerImage.fromRegistry('openemr/openemr:7.0.4'),
+      image: ecs.ContainerImage.fromAsset(path.join(__dirname, '..', '..'), {
+        file: 'infra-ecs/Dockerfile',
+        exclude: [
+          'infra-ecs/cdk.out',
+          'infra-ecs/node_modules',
+          'infra-rds/cdk.out',
+          'infra-rds/node_modules',
+          'deploy/infra/cdk.out',
+          'deploy/infra/node_modules',
+          'openemr',
+          'misc',
+          '.git',
+        ],
+      }),
       logging: ecs.LogDrivers.awsLogs({ streamPrefix: 'openemr' }),
       entryPoint: ['/bin/sh', '-c'],
       command: [initScript],
