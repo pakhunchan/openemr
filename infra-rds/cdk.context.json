@@ -1,0 +1,28 @@
+{
+  "vpc-provider:account=044251533722:filter.tag:Project=openemr:region=us-west-2:returnAsymmetricSubnets=true": {
+    "vpcId": "vpc-016aac8144efa73a1",
+    "vpcCidrBlock": "10.0.0.0/16",
+    "ownerAccountId": "044251533722",
+    "availabilityZones": [],
+    "subnetGroups": [
+      {
+        "name": "Public",
+        "type": "Public",
+        "subnets": [
+          {
+            "subnetId": "subnet-0488dd5746af405a1",
+            "cidr": "10.0.0.0/24",
+            "availabilityZone": "us-west-2a",
+            "routeTableId": "rtb-09fac2bd0702fd330"
+          },
+          {
+            "subnetId": "subnet-06acbc33c56564398",
+            "cidr": "10.0.1.0/24",
+            "availabilityZone": "us-west-2b",
+            "routeTableId": "rtb-0ada796a2cd8eb1af"
+          }
+        ]
+      }
+    ]
+  }
+}
