@@ -60,25 +60,50 @@ class TokenManager:
             return False
 
     async def _refresh(self) -> None:
-        # Re-read env in case another process updated the refresh token
+        # Re-read env in case another process updated tokens
         self._env = _load_env(self._env_file)
 
+        refresh_token = self._env.get("OPENEMR_REFRESH_TOKEN", "")
+        use_password_grant = not refresh_token or refresh_token == "null"
+
         async with httpx.AsyncClient(verify=False) as client:
-            resp = await client.post(
-                _OPENEMR_TOKEN_URL,
-                data={
-                    "grant_type": "refresh_token",
-                    "client_id": self._env["OPENEMR_CLIENT_ID"],
-                    "client_secret": self._env["OPENEMR_CLIENT_SECRET"],
-                    "refresh_token": self._env["OPENEMR_REFRESH_TOKEN"],
-                },
-            )
+            if use_password_grant:
+                resp = await client.post(
+                    _OPENEMR_TOKEN_URL,
+                    data={
+                        "grant_type": "password",
+                        "client_id": self._env["OPENEMR_CLIENT_ID"],
+                        "client_secret": self._env["OPENEMR_CLIENT_SECRET"],
+                        "username": self._env.get("OPENEMR_USERNAME", "admin"),
+                        "password": self._env["OPENEMR_PASSWORD"],
+                        "user_role": "users",
+                        "scope": self._env.get(
+                            "OPENEMR_SCOPES",
+                            "openid api:fhir user/AllergyIntolerance.read "
+                            "user/Condition.read user/Encounter.read "
+                            "user/Immunization.read user/MedicationRequest.read "
+                            "user/Observation.read user/Patient.read "
+                            "user/Procedure.read",
+                        ),
+                    },
+                )
+            else:
+                resp = await client.post(
+                    _OPENEMR_TOKEN_URL,
+                    data={
+                        "grant_type": "refresh_token",
+                        "client_id": self._env["OPENEMR_CLIENT_ID"],
+                        "client_secret": self._env["OPENEMR_CLIENT_SECRET"],
+                        "refresh_token": refresh_token,
+                    },
+                )
             resp.raise_for_status()
             result = resp.json()
 
         self._access_token = result["access_token"]
         self._env["OPENEMR_ACCESS_TOKEN"] = result["access_token"]
-        self._env["OPENEMR_REFRESH_TOKEN"] = result["refresh_token"]
+        if "refresh_token" in result:
+            self._env["OPENEMR_REFRESH_TOKEN"] = result["refresh_token"]
         _save_env(self._env_file, self._env)
 
     async def get_headers(self) -> dict[str, str]:
