@@ -44,7 +44,7 @@ if ($action === 'chat') {
             'session_id' => session_id(),
         ]),
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 60,
+        CURLOPT_TIMEOUT => 50,
         CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_SSL_VERIFYPEER => false,
     ]);
