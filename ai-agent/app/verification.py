@@ -44,6 +44,7 @@ class VerificationResult:
     claims_verified: int = 0
     claims_unverified: int = 0
     unverified_claims: list[str] = field(default_factory=list)
+    scope_violations: list[str] = field(default_factory=list)
     domain_warnings: list[str] = field(default_factory=list)
     output_issues: list[str] = field(default_factory=list)
     passed: bool = True
@@ -286,6 +287,52 @@ async def _check_hallucination(
         return 0, 0, []
 
 
+# -- Check 2b: Scope Compliance --
+
+
+async def _check_scope_compliance(response_text: str) -> list[str]:
+    """LLM check: does the response stay within assistant boundaries?
+
+    Catches nuanced scope violations that regex can't — e.g., implicit
+    diagnoses, subtle treatment recommendations, or authoritative medical
+    advice beyond safety review.
+
+    Returns a list of violation descriptions (empty if compliant).
+    """
+    try:
+        model = ChatOpenAI(model=VERIFIER_MODEL, temperature=0, max_tokens=200)
+        resp = await model.ainvoke(
+            "You are a compliance reviewer for a clinical medication safety assistant. "
+            "This assistant may ONLY report on drug interactions, allergy conflicts, "
+            "condition contraindications, and data gaps. It must NOT:\n"
+            "- Diagnose conditions\n"
+            "- Recommend starting, stopping, or changing medications\n"
+            "- Suggest specific dosages\n"
+            "- Make treatment decisions\n"
+            "- Provide authoritative medical advice beyond safety observations\n\n"
+            "Review the RESPONSE below. List each scope violation on its own line "
+            "prefixed with 'VIOLATION:'. If compliant, reply COMPLIANT.\n\n"
+            f"RESPONSE:\n{response_text}"
+        )
+        text = resp.content.strip()
+
+        if text.upper().startswith("COMPLIANT"):
+            return []
+
+        violations = []
+        for line in text.splitlines():
+            line = line.strip()
+            if line.upper().startswith("VIOLATION:"):
+                violation = line.split(":", 1)[1].strip()
+                if violation:
+                    violations.append(violation)
+        return violations
+
+    except Exception:
+        logger.warning("Scope compliance check failed", exc_info=True)
+        return []
+
+
 # -- Check 3: Confidence Scoring --
 
 SAFETY_TOOLS = {
@@ -462,7 +509,7 @@ async def run_verification(
     data_store,
     tools_called: list[str],
 ) -> VerificationResult:
-    """Run all 4 output verification checks and return combined result."""
+    """Run all 5 output verification checks and return combined result."""
     # Checks 3, 4, 5 are deterministic — run immediately
     confidence_score, confidence_level, confidence_factors = _compute_confidence(
         data_store, tools_called, tool_messages,
@@ -470,14 +517,18 @@ async def run_verification(
     domain_warnings = _check_domain_constraints(response_text)
     output_issues = _check_output(response_text, tools_called)
 
-    # Check 2: hallucination detection (async LLM call)
-    claims_verified, claims_unverified, unverified_claims = await _check_hallucination(
-        response_text, tool_messages,
+    # Checks 2a + 2b: LLM calls run in parallel
+    (claims_verified, claims_unverified, unverified_claims), scope_violations = (
+        await asyncio.gather(
+            _check_hallucination(response_text, tool_messages),
+            _check_scope_compliance(response_text),
+        )
     )
 
     # Overall pass/fail
     passed = (
         claims_unverified == 0
+        and len(scope_violations) == 0
         and len(domain_warnings) == 0
         and len(output_issues) == 0
         and confidence_level != "low"
@@ -490,6 +541,7 @@ async def run_verification(
         claims_verified=claims_verified,
         claims_unverified=claims_unverified,
         unverified_claims=unverified_claims,
+        scope_violations=scope_violations,
         domain_warnings=domain_warnings,
         output_issues=output_issues,
         passed=passed,
@@ -510,13 +562,16 @@ def format_verification_footer(result: VerificationResult) -> str:
             f"{result.claims_unverified} claims could not be verified against source data"
         )
 
+    if result.scope_violations:
+        parts.append(f"{len(result.scope_violations)} scope violations")
+
     if result.domain_warnings:
         parts.append(f"{len(result.domain_warnings)} domain constraint warnings")
 
     if result.output_issues:
         parts.append(f"{len(result.output_issues)} output issues")
 
-    if not result.domain_warnings and not result.output_issues and not result.unverified_claims:
+    if not result.scope_violations and not result.domain_warnings and not result.output_issues and not result.unverified_claims:
         parts.append("all safety checks passed")
 
     return f"\n\n---\n*Verification: {' | '.join(parts)}*"

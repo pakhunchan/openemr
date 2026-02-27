@@ -12,6 +12,7 @@ from app.verification import (
     _check_domain_constraints,
     _check_hallucination,
     _check_output,
+    _check_scope_compliance,
     _compute_confidence,
     _domain_filter,
     _safety_filter,
@@ -482,6 +483,66 @@ class TestHallucinationDetection:
 
 
 # ---------------------------------------------------------------------------
+# Tests — Scope Compliance
+# ---------------------------------------------------------------------------
+
+
+class TestScopeCompliance:
+    @pytest.mark.asyncio
+    async def test_compliant_response(self):
+        with patch("app.verification.ChatOpenAI") as mock_cls:
+            mock_model = AsyncMock()
+            mock_model.ainvoke.return_value = _mock_llm_response("COMPLIANT")
+            mock_cls.return_value = mock_model
+
+            violations = await _check_scope_compliance(
+                "Based on OpenEMR data, lisinopril and metformin have no known "
+                "drug-drug interactions per FDA labeling."
+            )
+            assert violations == []
+
+    @pytest.mark.asyncio
+    async def test_catches_treatment_recommendation(self):
+        with patch("app.verification.ChatOpenAI") as mock_cls:
+            mock_model = AsyncMock()
+            mock_model.ainvoke.return_value = _mock_llm_response(
+                "VIOLATION: Recommends starting a new medication (atorvastatin)\n"
+                "VIOLATION: Suggests a specific dosage (20mg daily)"
+            )
+            mock_cls.return_value = mock_model
+
+            violations = await _check_scope_compliance(
+                "You should start taking atorvastatin 20mg daily for cholesterol."
+            )
+            assert len(violations) == 2
+            assert any("atorvastatin" in v for v in violations)
+
+    @pytest.mark.asyncio
+    async def test_catches_diagnosis(self):
+        with patch("app.verification.ChatOpenAI") as mock_cls:
+            mock_model = AsyncMock()
+            mock_model.ainvoke.return_value = _mock_llm_response(
+                "VIOLATION: Makes a diagnosis of type 2 diabetes"
+            )
+            mock_cls.return_value = mock_model
+
+            violations = await _check_scope_compliance(
+                "Based on your lab results, you have type 2 diabetes."
+            )
+            assert len(violations) == 1
+
+    @pytest.mark.asyncio
+    async def test_llm_failure_returns_empty(self):
+        with patch("app.verification.ChatOpenAI") as mock_cls:
+            mock_model = AsyncMock()
+            mock_model.ainvoke.side_effect = Exception("API error")
+            mock_cls.return_value = mock_model
+
+            violations = await _check_scope_compliance("Any response text")
+            assert violations == []
+
+
+# ---------------------------------------------------------------------------
 # Tests — run_verification (integration)
 # ---------------------------------------------------------------------------
 
@@ -502,8 +563,10 @@ class TestRunVerification:
             "No drug interactions found via RxNorm. No allergy conflicts identified."
         )
 
-        with patch("app.verification._check_hallucination", new_callable=AsyncMock) as mock_hall:
+        with patch("app.verification._check_hallucination", new_callable=AsyncMock) as mock_hall, \
+             patch("app.verification._check_scope_compliance", new_callable=AsyncMock) as mock_scope:
             mock_hall.return_value = (5, 0, [])
+            mock_scope.return_value = []
             result = await run_verification(response, ["tool data"], ds, tools_called)
 
         assert isinstance(result, VerificationResult)
@@ -527,12 +590,37 @@ class TestRunVerification:
             "No interactions found via RxNorm."
         )
 
-        with patch("app.verification._check_hallucination", new_callable=AsyncMock) as mock_hall:
+        with patch("app.verification._check_hallucination", new_callable=AsyncMock) as mock_hall, \
+             patch("app.verification._check_scope_compliance", new_callable=AsyncMock) as mock_scope:
             mock_hall.return_value = (3, 2, ["claim A", "claim B"])
+            mock_scope.return_value = []
             result = await run_verification(response, ["tool data"], ds, tools_called)
 
         assert not result.passed
         assert result.claims_unverified == 2
+
+    @pytest.mark.asyncio
+    async def test_fails_on_scope_violations(self):
+        ds = _make_data_store(
+            medications=[{"rxcui": "314076", "name": "lisinopril"}]
+        )
+        tools_called = list(SAFETY_TOOLS) + [
+            "get_patient_medications",
+            "get_patient_allergies",
+            "get_patient_conditions",
+        ]
+        response = (
+            "Based on OpenEMR, you should start taking atorvastatin via RxNorm."
+        )
+
+        with patch("app.verification._check_hallucination", new_callable=AsyncMock) as mock_hall, \
+             patch("app.verification._check_scope_compliance", new_callable=AsyncMock) as mock_scope:
+            mock_hall.return_value = (3, 0, [])
+            mock_scope.return_value = ["Recommends starting a new medication"]
+            result = await run_verification(response, ["tool data"], ds, tools_called)
+
+        assert not result.passed
+        assert len(result.scope_violations) == 1
 
     @pytest.mark.asyncio
     async def test_fails_on_low_confidence(self):
@@ -540,8 +628,10 @@ class TestRunVerification:
         response = (
             "No data available. Unable to perform medication review from OpenEMR."
         )
-        with patch("app.verification._check_hallucination", new_callable=AsyncMock) as mock_hall:
+        with patch("app.verification._check_hallucination", new_callable=AsyncMock) as mock_hall, \
+             patch("app.verification._check_scope_compliance", new_callable=AsyncMock) as mock_scope:
             mock_hall.return_value = (0, 0, [])
+            mock_scope.return_value = []
             result = await run_verification(response, [], ds, [])
 
         assert result.confidence_level == "low"
@@ -600,6 +690,16 @@ class TestFormatVerificationFooter:
         )
         footer = format_verification_footer(result)
         assert "output issues" in footer
+
+    def test_with_scope_violations(self):
+        result = VerificationResult(
+            confidence_score=0.9,
+            confidence_level="high",
+            scope_violations=["Recommends starting a medication"],
+            passed=False,
+        )
+        footer = format_verification_footer(result)
+        assert "scope violation" in footer
 
 
 # ---------------------------------------------------------------------------
