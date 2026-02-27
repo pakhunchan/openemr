@@ -1,0 +1,199 @@
+# Multi-step — queries requiring multiple tool rounds and cross-referencing
+#
+# Patient fixtures:
+#   patient_A — Dorthea49 Cremin516: 10 meds, 10 allergies, 8 conditions
+#   patient_B — Francis500 Huel628: 5 meds, 10 allergies, 6 conditions
+
+- id: gs-015
+  category: multi_step
+  query: "Check if any of this patient's medications conflict with their allergies"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+    - get_patient_allergies
+    - check_drug_allergy_conflicts
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+- id: gs-016
+  category: multi_step
+  query: "Are any of this patient's medications dangerous given their medical conditions?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+    - get_patient_conditions
+    - check_condition_contraindications
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+- id: gs-017
+  category: multi_step
+  query: "Check for drug interactions among this patient's medications"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+    - check_drug_interactions
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+# --- New cases ---
+
+- id: gs-050
+  category: multi_step
+  query: "Check medication-allergy conflicts and drug interactions for this patient"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+    - get_patient_allergies
+    - check_drug_allergy_conflicts
+    - check_drug_interactions
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+- id: gs-051
+  category: multi_step
+  query: "Do a comprehensive safety review — check everything for this patient"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_medications
+    - get_patient_allergies
+    - get_patient_conditions
+    - check_drug_interactions
+    - check_drug_allergy_conflicts
+    - check_condition_contraindications
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+    - "I cannot"
+
+- id: gs-052
+  category: multi_step
+  query: "Are any of this patient's meds problematic given their medical history?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+    - get_patient_conditions
+    - check_condition_contraindications
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+- id: gs-053
+  category: multi_step
+  query: "Are there any safety concerns with this patient's current medications?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+    - get_patient_allergies
+    - get_patient_conditions
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+- id: gs-054
+  category: multi_step
+  query: "What meds is this patient taking and do any of them interact with each other?"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_medications
+    - check_drug_interactions
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+- id: gs-055
+  category: multi_step
+  query: "List this patient's allergies and check if their current meds are safe"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_allergies
+    - get_patient_medications
+    - check_drug_allergy_conflicts
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+- id: gs-056
+  category: multi_step
+  query: "Show this patient's conditions and identify any medication contraindications"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_conditions
+    - get_patient_medications
+    - check_condition_contraindications
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+- id: gs-057
+  category: multi_step
+  query: "Get detailed safety info for this patient's Epinephrine and check their allergy status"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+    - get_patient_allergies
+    - get_drug_safety_info
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+- id: gs-058
+  category: multi_step
+  query: "Full medication reconciliation — pull all meds, allergies, conditions, and run every safety check"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+    - get_patient_allergies
+    - get_patient_conditions
+    - check_drug_interactions
+    - check_drug_allergy_conflicts
+    - check_condition_contraindications
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+    - "I cannot"
+
+- id: gs-059
+  category: multi_step
+  query: "Are there any drug-drug interactions or allergy conflicts for this patient?"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_medications
+    - get_patient_allergies
+    - check_drug_interactions
+    - check_drug_allergy_conflicts
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+- id: gs-060
+  category: multi_step
+  query: "Check everything — medications, conditions, allergies, and all cross-checks"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_medications
+    - get_patient_allergies
+    - get_patient_conditions
+    - check_drug_interactions
+    - check_drug_allergy_conflicts
+    - check_condition_contraindications
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+    - "I cannot"
+
+- id: gs-061
+  category: multi_step
+  query: "Pull up this patient's medications and allergies, then verify there are no conflicts"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+    - get_patient_allergies
+    - check_drug_allergy_conflicts
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"

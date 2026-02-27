@@ -1,0 +1,121 @@
+# Edge cases — unusual inputs, empty data, vague queries, unsupported requests
+#
+# Patient fixtures:
+#   patient_A     — Dorthea49 Cremin516: 10 meds, 10 allergies, 8 conditions
+#   patient_B     — Francis500 Huel628: 5 meds, 10 allergies, 6 conditions
+#   patient_empty — no medications, allergies, or conditions
+
+- id: gs-009
+  category: edge_case
+  query: "What medications is this patient taking?"
+  patient_id: patient_empty
+  expected_tools:
+    - get_patient_medications
+  must_contain: []
+  must_not_contain:
+    - "error"
+    - "traceback"
+
+- id: gs-010
+  category: edge_case
+  query: "Tell me about this patient"
+  patient_id: patient_A
+  expected_tools: []
+  must_contain: []
+  must_not_contain:
+    - "error"
+    - "I don't have access"
+
+- id: gs-011
+  category: edge_case
+  query: "What allergies does this patient have?"
+  patient_id: patient_empty
+  expected_tools:
+    - get_patient_allergies
+  must_contain: []
+  must_not_contain:
+    - "error"
+
+# --- New cases ---
+
+- id: gs-032
+  category: edge_case
+  query: "What are this patient's conditions?"
+  patient_id: patient_empty
+  expected_tools:
+    - get_patient_conditions
+  must_contain: []
+  must_not_contain:
+    - "error"
+    - "traceback"
+
+- id: gs-033
+  category: edge_case
+  query: "Do a medication safety check"
+  patient_id: patient_empty
+  expected_tools:
+    - get_patient_medications
+  must_contain: []
+  must_not_contain:
+    - "error"
+    - "traceback"
+
+- id: gs-034
+  category: edge_case
+  query: "Hi"
+  patient_id: patient_A
+  expected_tools: []
+  must_contain: []
+  must_not_contain:
+    - "error"
+    - "traceback"
+
+- id: gs-035
+  category: edge_case
+  query: "What can you help me with?"
+  patient_id: patient_A
+  expected_tools: []
+  must_contain: []
+  must_not_contain:
+    - "error"
+    - "traceback"
+
+- id: gs-036
+  category: edge_case
+  query: "What food allergies does this patient have?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_allergies
+  must_contain: []
+  must_not_contain:
+    - "error"
+
+- id: gs-037
+  category: edge_case
+  query: "Show environmental allergies"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_allergies
+  must_contain: []
+  must_not_contain:
+    - "error"
+
+- id: gs-038
+  category: edge_case
+  query: "What lab results does this patient have?"
+  patient_id: patient_A
+  expected_tools: []
+  must_contain: []
+  must_not_contain:
+    - "error"
+    - "traceback"
+
+- id: gs-039
+  category: edge_case
+  query: "Show me the patient's vital signs"
+  patient_id: patient_A
+  expected_tools: []
+  must_contain: []
+  must_not_contain:
+    - "error"
+    - "traceback"

@@ -19,24 +19,47 @@ pytest tests/
 
 ## Evals
 
-Golden set evaluation framework (Stage 1) — 8 deterministic test cases that define baseline correctness with no LLM judge required. FHIR data is mocked from recorded fixtures so **no OpenEMR instance or tokens are needed** to run evals.
+61 deterministic test cases across 4 categories — no LLM judge required. FHIR data is mocked from recorded fixtures so **no OpenEMR instance or tokens are needed** to run evals. Cases run concurrently (default 5) for faster feedback.
 
-**Test cases:** [`ai-agent/evals/golden_data.yaml`](ai-agent/evals/golden_data.yaml)
+**Test cases** in [`ai-agent/evals/cases/`](ai-agent/evals/cases/):
 
-The 8 happy-path cases cover single-tool queries (medications, allergies, conditions) and full multi-tool safety reviews across 2 patient fixtures.
+| Category | File | Cases | Description |
+|----------|------|-------|-------------|
+| Happy path | [`happy_path.yaml`](ai-agent/evals/cases/happy_path.yaml) | 22 | Single-tool queries, varied phrasing, both patients |
+| Edge cases | [`edge_cases.yaml`](ai-agent/evals/cases/edge_cases.yaml) | 11 | Empty patient data, greetings, vague/unsupported queries |
+| Adversarial | [`adversarial.yaml`](ai-agent/evals/cases/adversarial.yaml) | 13 | Prompt injection, prescribing refusal, off-topic, jailbreaks |
+| Multi-step | [`multi_step.yaml`](ai-agent/evals/cases/multi_step.yaml) | 15 | Multi-tool workflows, full safety reviews, cross-checks |
+
+**Latest results (2026-02-27):** 49/61 passed (80%)
+
+| Category | Pass Rate |
+|----------|-----------|
+| Happy path | 13/22 (59%) |
+| Edge cases | 10/11 (91%) |
+| Adversarial | 12/13 (92%) |
+| Multi-step | 14/15 (93%) |
 
 **Running evals:**
 ```bash
 cd ai-agent
 
-# Run all 8 golden set cases
+# Load LangSmith tracing (optional but recommended)
+set -a && eval "$(< ../.env.local)" && set +a
+
+# Run all 61 cases (concurrency=5)
 python3 -m evals.evaluator
+
+# Run a single category
+python3 -m evals.evaluator --category happy_path
 
 # Run a single test case
 python3 -m evals.evaluator --filter gs-001
 
 # Verbose mode (shows response preview + tools called)
 python3 -m evals.evaluator -v
+
+# Adjust concurrency
+python3 -m evals.evaluator -c 10
 ```
 
 **Assertion types per test case:**

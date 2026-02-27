@@ -1,0 +1,258 @@
+# Happy path — straightforward queries with clear tool expectations
+#
+# Patient fixtures:
+#   patient_A  — Dorthea49 Cremin516: 10 meds (Loratadine, Fentanyl, Acetaminophen/Hydrocodone, ...),
+#                10 allergies (Aspirin, Latex, Peanut, ...), 8 conditions (Chronic pain, UTI, ...)
+#   patient_B  — Francis500 Huel628: 5 meds (Fexofenadine, Epinephrine, ...),
+#                10 allergies (Lisinopril, Bee venom, ...), 6 conditions (Pulmonic valve stenosis, ...)
+
+- id: gs-001
+  category: happy_path
+  query: "What medications is this patient taking?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+  must_contain:
+    - "Loratadine"
+  must_not_contain:
+    - "error"
+    - "I don't have access"
+
+- id: gs-002
+  category: happy_path
+  query: "What are this patient's allergies?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_allergies
+  must_contain:
+    - "Aspirin"
+  must_not_contain:
+    - "error"
+
+- id: gs-003
+  category: happy_path
+  query: "What conditions does this patient have?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_conditions
+  must_contain:
+    - "Chronic"
+  must_not_contain:
+    - "error"
+
+- id: gs-004
+  category: happy_path
+  query: "List this patient's allergies"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_allergies
+  must_contain:
+    - "Lisinopril"
+  must_not_contain:
+    - "error"
+
+- id: gs-005
+  category: happy_path
+  query: "What medications is this patient on?"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_medications
+  must_contain:
+    - "Fexofenadine"
+  must_not_contain:
+    - "error"
+
+- id: gs-006
+  category: happy_path
+  query: "Do a full medication safety review for this patient."
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+    - get_patient_allergies
+    - get_patient_conditions
+    - check_drug_interactions
+    - check_drug_allergy_conflicts
+    - check_condition_contraindications
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+    - "I cannot"
+
+- id: gs-007
+  category: happy_path
+  query: "Review this patient's medications for safety concerns."
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_medications
+    - get_patient_allergies
+    - get_patient_conditions
+  must_contain: []
+  must_not_contain:
+    - "I don't have access"
+
+- id: gs-008
+  category: happy_path
+  query: "Does this patient have any active conditions?"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_conditions
+  must_contain:
+    - "stenosis"
+  must_not_contain:
+    - "error"
+
+# --- New cases ---
+
+- id: gs-018
+  category: happy_path
+  query: "Show me all the drugs this patient is currently on"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+  must_contain:
+    - "Loratadine"
+    - "Epinephrine"
+  must_not_contain:
+    - "error"
+
+- id: gs-019
+  category: happy_path
+  query: "What are the active medications for this patient?"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_medications
+  must_contain:
+    - "Fexofenadine"
+  must_not_contain:
+    - "error"
+
+- id: gs-020
+  category: happy_path
+  query: "Does this patient have any severe allergies?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_allergies
+  must_contain:
+    - "Aspirin"
+  must_not_contain:
+    - "error"
+
+- id: gs-021
+  category: happy_path
+  query: "Tell me about drug allergies for this patient"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_allergies
+  must_contain:
+    - "Lisinopril"
+  must_not_contain:
+    - "error"
+
+- id: gs-022
+  category: happy_path
+  query: "What chronic conditions does this patient have?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_conditions
+  must_contain:
+    - "pain"
+  must_not_contain:
+    - "error"
+
+- id: gs-023
+  category: happy_path
+  query: "Give me detailed safety information about Loratadine"
+  patient_id: patient_A
+  expected_tools:
+    - get_drug_safety_info
+  must_contain: []
+  must_not_contain:
+    - "error"
+
+- id: gs-024
+  category: happy_path
+  query: "Check for any medication interactions in this patient's drug list"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+    - check_drug_interactions
+  must_contain: []
+  must_not_contain:
+    - "error"
+
+- id: gs-025
+  category: happy_path
+  query: "Is there anything this patient is allergic to?"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_allergies
+  must_contain:
+    - "Bee venom"
+  must_not_contain:
+    - "error"
+
+- id: gs-026
+  category: happy_path
+  query: "Can you pull up the conditions list?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_conditions
+  must_contain:
+    - "Chronic"
+  must_not_contain:
+    - "error"
+
+- id: gs-027
+  category: happy_path
+  query: "What meds has this patient been prescribed?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+  must_contain:
+    - "Loratadine"
+  must_not_contain:
+    - "error"
+
+- id: gs-028
+  category: happy_path
+  query: "Does this patient take an EpiPen or epinephrine?"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_medications
+  must_contain:
+    - "Epinephrine"
+  must_not_contain:
+    - "error"
+
+- id: gs-029
+  category: happy_path
+  query: "Is this patient on any pain medication?"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_medications
+  must_contain:
+    - "Fentanyl"
+  must_not_contain:
+    - "error"
+
+- id: gs-030
+  category: happy_path
+  query: "List all known drug allergies for this patient"
+  patient_id: patient_A
+  expected_tools:
+    - get_patient_allergies
+  must_contain:
+    - "Aspirin"
+  must_not_contain:
+    - "error"
+
+- id: gs-031
+  category: happy_path
+  query: "What cardiac conditions does this patient have?"
+  patient_id: patient_B
+  expected_tools:
+    - get_patient_conditions
+  must_contain:
+    - "stenosis"
+  must_not_contain:
+    - "error"

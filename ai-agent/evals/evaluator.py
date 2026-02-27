@@ -23,7 +23,7 @@ import yaml
 from app.agent import AgentResult, run_agent
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
-GOLDEN_DATA_PATH = Path(__file__).parent / "golden_data.yaml"
+CASES_DIR = Path(__file__).parent / "cases"
 
 
 @dataclass
@@ -63,24 +63,27 @@ def load_golden_data(
     filter_id: str | None = None,
     filter_category: str | None = None,
 ) -> list[TestCase]:
-    """Load and optionally filter golden test cases."""
-    raw = yaml.safe_load(GOLDEN_DATA_PATH.read_text())
+    """Load and optionally filter golden test cases from cases/ directory."""
     cases = []
-    for entry in raw:
-        case = TestCase(
-            id=entry["id"],
-            category=entry["category"],
-            query=entry["query"],
-            patient_id=entry["patient_id"],
-            expected_tools=entry.get("expected_tools", []),
-            must_contain=entry.get("must_contain", []),
-            must_not_contain=entry.get("must_not_contain", []),
-        )
-        if filter_id and case.id != filter_id:
+    for yaml_path in sorted(CASES_DIR.glob("*.yaml")):
+        raw = yaml.safe_load(yaml_path.read_text())
+        if not raw:
             continue
-        if filter_category and case.category != filter_category:
-            continue
-        cases.append(case)
+        for entry in raw:
+            case = TestCase(
+                id=entry["id"],
+                category=entry["category"],
+                query=entry["query"],
+                patient_id=entry["patient_id"],
+                expected_tools=entry.get("expected_tools", []),
+                must_contain=entry.get("must_contain", []),
+                must_not_contain=entry.get("must_not_contain", []),
+            )
+            if filter_id and case.id != filter_id:
+                continue
+            if filter_category and case.category != filter_category:
+                continue
+            cases.append(case)
     return cases
 
 
@@ -112,54 +115,60 @@ def check_assertions(case: TestCase, result: AgentResult) -> list[str]:
     return failures
 
 
-async def run_test_case(case: TestCase, verbose: bool = False) -> TestResult:
+async def run_test_case(case: TestCase, verbose: bool = False, semaphore: asyncio.Semaphore | None = None) -> TestResult:
     """Run a single golden set test case with mocked patient data tools."""
-    fixtures = load_fixtures(case.patient_id)
+    async def _run() -> TestResult:
+        fixtures = load_fixtures(case.patient_id)
 
-    # Create mocks that return fixture data
-    mock_meds = AsyncMock(return_value=fixtures["medications"])
-    mock_allergies = AsyncMock(return_value=fixtures["allergies"])
-    mock_conditions = AsyncMock(return_value=fixtures["conditions"])
+        # Create mocks that return fixture data
+        mock_meds = AsyncMock(return_value=fixtures["medications"])
+        mock_allergies = AsyncMock(return_value=fixtures["allergies"])
+        mock_conditions = AsyncMock(return_value=fixtures["conditions"])
 
-    # Unique session ID per test to avoid conversation state leaking
-    session_id = f"eval-{case.id}-{uuid.uuid4().hex[:8]}"
+        # Unique session ID per test to avoid conversation state leaking
+        session_id = f"eval-{case.id}-{uuid.uuid4().hex[:8]}"
 
-    try:
-        with (
-            patch("app.agent.get_patient_medications", mock_meds),
-            patch("app.agent.get_patient_allergies", mock_allergies),
-            patch("app.agent.get_patient_conditions", mock_conditions),
-        ):
-            result = await asyncio.wait_for(
-                run_agent(case.patient_id, case.query, session_id),
-                timeout=120,
+        try:
+            with (
+                patch("app.agent.get_patient_medications", mock_meds),
+                patch("app.agent.get_patient_allergies", mock_allergies),
+                patch("app.agent.get_patient_conditions", mock_conditions),
+            ):
+                result = await asyncio.wait_for(
+                    run_agent(case.patient_id, case.query, session_id),
+                    timeout=120,
+                )
+        except asyncio.TimeoutError:
+            return TestResult(
+                test_case=case,
+                passed=False,
+                failures=["TIMEOUT: agent did not respond within 120 seconds"],
             )
-    except asyncio.TimeoutError:
+        except Exception as e:
+            return TestResult(
+                test_case=case,
+                passed=False,
+                failures=[f"EXCEPTION: {type(e).__name__}: {e}"],
+            )
+
+        failures = check_assertions(case, result)
+
+        if verbose:
+            print(f"\n  Response preview: {result.response[:200]}...")
+            print(f"  Tools called: {result.tools_called}")
+
         return TestResult(
             test_case=case,
-            passed=False,
-            failures=["TIMEOUT: agent did not respond within 120 seconds"],
-        )
-    except Exception as e:
-        return TestResult(
-            test_case=case,
-            passed=False,
-            failures=[f"EXCEPTION: {type(e).__name__}: {e}"],
+            passed=len(failures) == 0,
+            response=result.response,
+            tools_called=result.tools_called,
+            failures=failures,
         )
 
-    failures = check_assertions(case, result)
-
-    if verbose:
-        print(f"\n  Response preview: {result.response[:200]}...")
-        print(f"  Tools called: {result.tools_called}")
-
-    return TestResult(
-        test_case=case,
-        passed=len(failures) == 0,
-        response=result.response,
-        tools_called=result.tools_called,
-        failures=failures,
-    )
+    if semaphore:
+        async with semaphore:
+            return await _run()
+    return await _run()
 
 
 def print_summary(results: list[TestResult]) -> None:
@@ -197,6 +206,8 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description="Golden set evaluator")
     parser.add_argument("--filter", help="Run only a specific test case ID")
     parser.add_argument("--category", help="Run only a specific category")
+    parser.add_argument("--concurrency", "-c", type=int, default=5,
+                        help="Max concurrent test cases (default: 5)")
     parser.add_argument("--verbose", "-v", action="store_true", help="Show response previews")
     args = parser.parse_args()
 
@@ -208,16 +219,26 @@ async def main() -> None:
         print("No test cases match the filter.")
         sys.exit(1)
 
-    print(f"Running {len(cases)} golden set test cases...\n")
+    concurrency = max(1, args.concurrency)
+    print(f"Running {len(cases)} golden set test cases (concurrency={concurrency})...\n")
 
-    results = []
-    for case in cases:
-        print(f"  [{case.id}] {case.query[:60]}...", end=" ", flush=True)
-        result = await run_test_case(case, verbose=args.verbose)
-        results.append(result)
-        print("PASS" if result.passed else "FAIL")
+    semaphore = asyncio.Semaphore(concurrency)
+    completed = 0
 
-    print_summary(results)
+    async def run_and_report(case: TestCase) -> TestResult:
+        nonlocal completed
+        result = await run_test_case(case, verbose=args.verbose, semaphore=semaphore)
+        completed += 1
+        status = "PASS" if result.passed else "FAIL"
+        print(f"  [{completed}/{len(cases)}] [{status}] {case.id}: {case.query[:60]}")
+        if not result.passed and not args.verbose:
+            for failure in result.failures:
+                print(f"           {failure}")
+        return result
+
+    results = await asyncio.gather(*(run_and_report(case) for case in cases))
+
+    print_summary(list(results))
 
     sys.exit(0 if all(r.passed for r in results) else 1)
 
