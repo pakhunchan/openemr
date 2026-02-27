@@ -45,7 +45,7 @@ $DC exec -T openemr apk add --no-cache openjdk11-jre
 log "Downloading Synthea..."
 $DC exec -T openemr sh -c '
     mkdir -p /tmp/synthea && cd /tmp/synthea &&
-    wget -q --retry-connrefused --waitretry=5 --tries=3 \
+    curl -sSL -o synthea-with-dependencies.jar \
         https://github.com/synthetichealth/synthea/releases/download/master-branch-latest/synthea-with-dependencies.jar
 '
 

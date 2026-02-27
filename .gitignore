@@ -1,3 +1,4 @@
 .env.local
 .DS_Store
 misc/
+infra-rds/node_modules
