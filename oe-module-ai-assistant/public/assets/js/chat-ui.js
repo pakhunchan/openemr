@@ -353,11 +353,24 @@
             // Process blocks line by line
             var lines = s.split('\n');
             var result = [];
-            var inList = false;
-            var listType = '';
+            var listStack = []; // stack of {type, indent} for nested lists
             var inTable = false;
             var tableRows = [];
             var inCodeBlock = false;
+
+            function closeListsToDepth(depth) {
+                while (listStack.length > 0 && listStack[listStack.length - 1].indent >= depth) {
+                    var top = listStack.pop();
+                    result.push(top.type === 'ul' ? '</ul>' : '</ol>');
+                }
+            }
+
+            function closeAllLists() {
+                while (listStack.length > 0) {
+                    var top = listStack.pop();
+                    result.push(top.type === 'ul' ? '</ul>' : '</ol>');
+                }
+            }
 
             for (var i = 0; i < lines.length; i++) {
                 var line = lines[i];
@@ -393,10 +406,7 @@
                 // Headers
                 var headerMatch = line.match(/^(#{1,6})\s+(.+)$/);
                 if (headerMatch) {
-                    if (inList) {
-                        result.push(listType === 'ul' ? '</ul>' : '</ol>');
-                        inList = false;
-                    }
+                    closeAllLists();
                     var level = headerMatch[1].length;
                     result.push('<h' + level + '>' + headerMatch[2] + '</h' + level + '>');
                     continue;
@@ -405,44 +415,71 @@
                 // Blockquotes
                 var quoteMatch = line.match(/^&gt;\s?(.*)$/);
                 if (quoteMatch) {
-                    if (inList) {
-                        result.push(listType === 'ul' ? '</ul>' : '</ol>');
-                        inList = false;
-                    }
+                    closeAllLists();
                     result.push('<blockquote>' + quoteMatch[1] + '</blockquote>');
                     continue;
                 }
 
-                // Unordered list
-                var ulMatch = line.match(/^[\-\*]\s+(.+)$/);
+                // Unordered list (with indentation support)
+                var ulMatch = line.match(/^(\s*)([\-\*])\s+(.+)$/);
                 if (ulMatch) {
-                    if (!inList || listType !== 'ul') {
-                        if (inList) result.push(listType === 'ul' ? '</ul>' : '</ol>');
+                    var indent = ulMatch[1].length;
+                    var content = ulMatch[3];
+
+                    if (listStack.length === 0) {
+                        // Start new top-level list
                         result.push('<ul>');
-                        inList = true;
-                        listType = 'ul';
+                        listStack.push({ type: 'ul', indent: indent });
+                    } else {
+                        var currentIndent = listStack[listStack.length - 1].indent;
+                        if (indent > currentIndent) {
+                            // Deeper nesting — open sub-list
+                            result.push('<ul>');
+                            listStack.push({ type: 'ul', indent: indent });
+                        } else if (indent < currentIndent) {
+                            // Dedent — close lists back to matching level
+                            closeListsToDepth(indent + 1);
+                            // If no matching level exists, open a new one
+                            if (listStack.length === 0 || listStack[listStack.length - 1].type !== 'ul') {
+                                result.push('<ul>');
+                                listStack.push({ type: 'ul', indent: indent });
+                            }
+                        }
+                        // Same indent and same type — just add item
                     }
-                    result.push('<li>' + ulMatch[1] + '</li>');
+                    result.push('<li>' + content + '</li>');
                     continue;
                 }
 
-                // Ordered list
-                var olMatch = line.match(/^\d+\.\s+(.+)$/);
+                // Ordered list (with indentation support)
+                var olMatch = line.match(/^(\s*)\d+\.\s+(.+)$/);
                 if (olMatch) {
-                    if (!inList || listType !== 'ol') {
-                        if (inList) result.push(listType === 'ul' ? '</ul>' : '</ol>');
+                    var indent = olMatch[1].length;
+                    var content = olMatch[2];
+
+                    if (listStack.length === 0) {
                         result.push('<ol>');
-                        inList = true;
-                        listType = 'ol';
+                        listStack.push({ type: 'ol', indent: indent });
+                    } else {
+                        var currentIndent = listStack[listStack.length - 1].indent;
+                        if (indent > currentIndent) {
+                            result.push('<ol>');
+                            listStack.push({ type: 'ol', indent: indent });
+                        } else if (indent < currentIndent) {
+                            closeListsToDepth(indent + 1);
+                            if (listStack.length === 0 || listStack[listStack.length - 1].type !== 'ol') {
+                                result.push('<ol>');
+                                listStack.push({ type: 'ol', indent: indent });
+                            }
+                        }
                     }
-                    result.push('<li>' + olMatch[1] + '</li>');
+                    result.push('<li>' + content + '</li>');
                     continue;
                 }
 
-                // Close list if non-list line
-                if (inList && line.trim() !== '') {
-                    result.push(listType === 'ul' ? '</ul>' : '</ol>');
-                    inList = false;
+                // Close lists if non-list, non-empty line
+                if (listStack.length > 0 && line.trim() !== '') {
+                    closeAllLists();
                 }
 
                 // <hr> pass through
@@ -453,7 +490,7 @@
 
                 // Empty line = paragraph break
                 if (line.trim() === '') {
-                    if (inList) {
+                    if (listStack.length > 0) {
                         // Allow blank lines within lists
                         continue;
                     }
@@ -465,9 +502,7 @@
             }
 
             // Close open structures
-            if (inList) {
-                result.push(listType === 'ul' ? '</ul>' : '</ol>');
-            }
+            closeAllLists();
             if (inTable) {
                 result.push(this.buildTable(tableRows));
             }
