@@ -13,6 +13,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 from langsmith import traceable
+from langsmith.run_helpers import get_current_run_tree
 from pydantic import BaseModel, Field
 
 from app.tools.allergy_check import (
@@ -42,6 +43,7 @@ class AgentResult:
     tools_called: list[str] = field(default_factory=list)
     verification: dict = field(default_factory=dict)
     blocked: bool = False
+    run_id: str | None = None
 
 
 PLANNER_PROMPT = """\
@@ -103,8 +105,8 @@ Rules:
 - Be direct — lead with findings, not generic warnings.
 """
 
-PLANNER_MODEL = "gpt-4.1-nano"
-EVALUATOR_MODEL = "gpt-4.1-nano"
+PLANNER_MODEL = "gpt-4o-mini"
+EVALUATOR_MODEL = "gpt-4o-mini"
 MAX_TOOL_ROUNDS = 6
 RECURSION_LIMIT = 25  # LangGraph safety net
 
@@ -506,6 +508,7 @@ async def run_agent(
     session_id: str = "default",
 ) -> AgentResult:
     """Run the 3-node agent: planner → executor → evaluator loop."""
+    run_tree = get_current_run_tree()
     circuit_breaker = CircuitBreaker()
     data_store = DataStore()
     agent = create_agent(patient_id, circuit_breaker, data_store)
@@ -539,4 +542,5 @@ async def run_agent(
         tools_called=tools_called,
         verification=verification,
         blocked=blocked,
+        run_id=str(run_tree.id) if run_tree else None,
     )

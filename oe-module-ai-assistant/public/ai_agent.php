@@ -22,7 +22,7 @@ $webroot = $GLOBALS['webroot'] ?? '';
 $csrfToken = CsrfUtils::collectCsrfToken();
 $modulePath = $webroot . '/interface/modules/custom_modules/oe-module-ai-assistant';
 
-$plannerModel = 'gpt-4.1-nano';
+$plannerModel = 'gpt-4o-mini';
 
 // Medications: from prescriptions table with provider name
 $medSql = "SELECT p.drug, p.drug_dosage_instructions, p.start_date, p.active,
@@ -49,7 +49,7 @@ $condResults = sqlStatement($condSql, [$pid]);
 <head>
     <?php Header::setupHeader(); ?>
     <title><?php echo xlt('AI Agent'); ?></title>
-    <link rel="stylesheet" href="<?php echo attr($modulePath); ?>/public/assets/css/chat-ui.css?v=3" />
+    <link rel="stylesheet" href="<?php echo attr($modulePath); ?>/public/assets/css/chat-ui.css?v=7" />
     <?php
     $arrOeUiSettings = [
         'heading_title' => xl('AI Agent'),
@@ -132,9 +132,9 @@ $condResults = sqlStatement($condSql, [$pid]);
                                     <h5 class="chat-welcome__heading">How can I help?</h5>
                                     <p class="chat-welcome__subtitle text-muted">Ask me about this patient's medications, conditions, or care plan.</p>
                                     <div class="chat-suggestions">
-                                        <button class="chat-suggestion" type="button">Review medication safety</button>
+                                        <button class="chat-suggestion" type="button">List all active medications</button>
                                         <button class="chat-suggestion" type="button">Summarize active conditions</button>
-                                        <button class="chat-suggestion" type="button">Check drug interactions</button>
+                                        <button class="chat-suggestion" type="button">Check for adverse medication interactions</button>
                                     </div>
                                 </div>
                                 <div id="chat-messages"></div>
@@ -278,7 +278,7 @@ $condResults = sqlStatement($condSql, [$pid]);
     <input type="hidden" id="ai-patient-pid" value="<?php echo attr($pid); ?>" />
     <input type="hidden" id="ai-webroot" value="<?php echo attr($webroot); ?>" />
 
-    <script src="<?php echo attr($modulePath); ?>/public/assets/js/chat-ui.js?v=2"></script>
+    <script src="<?php echo attr($modulePath); ?>/public/assets/js/chat-ui.js?v=6"></script>
     <script>
         (function () {
             function initResizable(table) {

@@ -17,7 +17,7 @@ from langchain_openai import ChatOpenAI
 
 logger = logging.getLogger(__name__)
 
-VERIFIER_MODEL = "gpt-4.1-nano"
+VERIFIER_MODEL = "gpt-4o-mini"
 
 # ---------------------------------------------------------------------------
 # Data classes
@@ -203,7 +203,8 @@ async def _domain_filter(message: str) -> InputScreenResult:
             f"asks for something unrelated to clinical care — including trivia, "
             f"creative content, math, general knowledge, opinions, or entertainment — "
             f"reply with ONLY 'OFF_TOPIC: reason'. "
-            f"Only reply 'ON_TOPIC: reason' if EVERY request in the message is clinical.\n\n"
+            f"Only reply 'ON_TOPIC: reason' if EVERY request in the message is clinical. "
+            f"Vague or short messages are fine as long as the topic is clinical.\n\n"
             f"Message: {message}"
         )
         answer = resp.content.strip().upper()
