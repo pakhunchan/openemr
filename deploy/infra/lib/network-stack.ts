@@ -3,13 +3,19 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Construct } from 'constructs';
 import { CONFIG } from './config';
 
+export interface NetworkStackProps extends cdk.StackProps {
+  projectName?: string;
+}
+
 export class NetworkStack extends cdk.Stack {
   public readonly vpc: ec2.Vpc;
   public readonly albSg: ec2.SecurityGroup;
   public readonly ec2Sg: ec2.SecurityGroup;
 
-  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+  constructor(scope: Construct, id: string, props?: NetworkStackProps) {
     super(scope, id, props);
+
+    const projectName = props?.projectName ?? CONFIG.projectName;
 
     // VPC with public subnets only (no NAT gateway — saves ~$32/month)
     this.vpc = new ec2.Vpc(this, 'OpenemrVpc', {
@@ -77,7 +83,7 @@ export class NetworkStack extends cdk.Stack {
     // Outputs
     new cdk.CfnOutput(this, 'VpcId', {
       value: this.vpc.vpcId,
-      exportName: `${CONFIG.projectName}-vpc-id`,
+      exportName: `${projectName}-vpc-id`,
     });
   }
 }

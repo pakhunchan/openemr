@@ -24,6 +24,7 @@ services:
     volumes:
       - logvolume:/var/log
       - sitevolume:/var/www/localhost/htdocs/openemr/sites
+      - ../oe-module-ai-assistant:/var/www/localhost/htdocs/openemr/interface/modules/custom_modules/oe-module-ai-assistant
     environment:
       MYSQL_HOST: mysql
       MYSQL_ROOT_PASS: ${MYSQL_ROOT_PASSWORD}
@@ -58,7 +59,7 @@ services:
       OPENEMR_TOKEN_URL: https://openemr:443/oauth2/default/token
       OPENEMR_ENV_FILE: /data/.env.local
       # TEMPORARY: Use hardcoded patient data until OpenEMR UI integration
-      USE_MOCK_DATA: "true"
+      USE_MOCK_DATA: "${USE_MOCK_DATA:-true}"
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       LANGCHAIN_TRACING_V2: "true"
       LANGCHAIN_API_KEY: ${LANGCHAIN_API_KEY}
