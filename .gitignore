@@ -1,4 +1,15 @@
 .env.local
 .DS_Store
 misc/
-infra-rds/node_modules
+
+# Python
+__pycache__/
+*.egg-info/
+.pytest_cache/
+
+# Node / CDK
+node_modules/
+cdk.out/
+
+# IDE / tools
+.claude/settings.local.json

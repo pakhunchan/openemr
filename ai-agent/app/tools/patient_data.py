@@ -18,7 +18,6 @@ FHIR_BASE = os.environ.get(
     "OPENEMR_FHIR_URL", "https://localhost:9300/apis/default/fhir"
 )
 
-
 RXNORM_BASE = "https://rxnav.nlm.nih.gov/REST"
 
 
