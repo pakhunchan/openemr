@@ -100,24 +100,24 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 40px 20px;
+    padding: 20px 20px;
     text-align: center;
     min-height: 100%;
 }
 
 .chat-welcome__icon-wrap {
-    width: 72px;
-    height: 72px;
+    width: 56px;
+    height: 56px;
     border-radius: 50%;
     background: #e7f1ff;
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-bottom: 16px;
+    margin-bottom: 12px;
 }
 
 .chat-welcome__icon-wrap i {
-    font-size: 32px;
+    font-size: 24px;
     color: #0d6efd;
 }
 
@@ -374,6 +374,20 @@
 .scroll-to-bottom:hover {
     background: #f8f9fa;
     transform: scale(1.05);
+}
+
+/* ---------- Disclaimer ---------- */
+.chat-disclaimer {
+    font-size: 14px;
+    font-style: italic;
+    color: rgba(220, 53, 69, 0.6);
+    margin: 8px 0 0;
+    text-align: center;
+}
+
+.chat-disclaimer i {
+    margin-right: 3px;
+    font-size: 12px;
 }
 
 /* ---------- Input Area ---------- */

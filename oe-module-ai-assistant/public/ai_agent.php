@@ -22,32 +22,34 @@ $webroot = $GLOBALS['webroot'] ?? '';
 $csrfToken = CsrfUtils::collectCsrfToken();
 $modulePath = $webroot . '/interface/modules/custom_modules/oe-module-ai-assistant';
 
+$plannerModel = 'gpt-4.1-nano';
+
 // Medications: from prescriptions table with provider name
 $medSql = "SELECT p.drug, p.drug_dosage_instructions, p.start_date, p.active,
             CONCAT(u.fname, ' ', u.lname) AS provider_name
            FROM prescriptions p
            LEFT JOIN users u ON p.provider_id = u.id
            WHERE p.patient_id = ?
-           ORDER BY p.date_added DESC";
+           ORDER BY p.active DESC, p.date_added DESC";
 $medResults = sqlStatement($medSql, [$pid]);
 
 // Allergies: from lists table
 $allergySql = "SELECT title, reaction, severity_al, enddate
                FROM lists WHERE pid = ? AND type = 'allergy'
-               ORDER BY begdate DESC";
+               ORDER BY (enddate IS NOT NULL), begdate DESC";
 $allergyResults = sqlStatement($allergySql, [$pid]);
 
 // Conditions: from lists table
 $condSql = "SELECT title, begdate, enddate
             FROM lists WHERE pid = ? AND type = 'medical_problem'
-            ORDER BY begdate DESC";
+            ORDER BY (enddate IS NOT NULL), begdate DESC";
 $condResults = sqlStatement($condSql, [$pid]);
 ?>
 <html>
 <head>
     <?php Header::setupHeader(); ?>
     <title><?php echo xlt('AI Agent'); ?></title>
-    <link rel="stylesheet" href="<?php echo attr($modulePath); ?>/public/assets/css/chat-ui.css?v=2" />
+    <link rel="stylesheet" href="<?php echo attr($modulePath); ?>/public/assets/css/chat-ui.css?v=3" />
     <?php
     $arrOeUiSettings = [
         'heading_title' => xl('AI Agent'),
@@ -113,7 +115,7 @@ $condResults = sqlStatement($condSql, [$pid]);
                                     <i class="fas fa-robot chat-header__icon"></i>
                                     <div>
                                         <div class="chat-header__title">AI Medical Assistant</div>
-                                        <div class="chat-header__subtitle">Powered by AI</div>
+                                        <div class="chat-header__subtitle">Powered by <?php echo attr($plannerModel); ?></div>
                                     </div>
                                 </div>
                                 <div class="chat-header__status">
@@ -128,12 +130,11 @@ $condResults = sqlStatement($condSql, [$pid]);
                                         <i class="fas fa-robot"></i>
                                     </div>
                                     <h5 class="chat-welcome__heading">How can I help?</h5>
-                                    <p class="chat-welcome__subtitle text-muted">Ask me about this patient's medications, conditions, lab results, or care plan.</p>
+                                    <p class="chat-welcome__subtitle text-muted">Ask me about this patient's medications, conditions, or care plan.</p>
                                     <div class="chat-suggestions">
                                         <button class="chat-suggestion" type="button">Review medication safety</button>
                                         <button class="chat-suggestion" type="button">Summarize active conditions</button>
                                         <button class="chat-suggestion" type="button">Check drug interactions</button>
-                                        <button class="chat-suggestion" type="button">List recent lab results</button>
                                     </div>
                                 </div>
                                 <div id="chat-messages"></div>
@@ -150,6 +151,7 @@ $condResults = sqlStatement($condSql, [$pid]);
                                 </button>
                             </div>
                         </div>
+                        <p class="chat-disclaimer"><i class="fas fa-exclamation-triangle"></i> AI can make mistakes. Always verify findings against the patient record.</p>
                     </div>
 
                     <!-- Medications Pane -->
