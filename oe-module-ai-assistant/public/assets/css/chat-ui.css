@@ -6,7 +6,7 @@
 .chat-app {
     display: flex;
     flex-direction: column;
-    height: calc(100vh - 280px);
+    height: calc(100vh - 180px);
     min-height: 400px;
     border-radius: 12px;
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
@@ -280,7 +280,7 @@
     padding: 0;
     cursor: pointer;
     color: #868e96;
-    font-size: 12px;
+    font-size: 16px;
     opacity: 0;
     transition: opacity 0.2s ease;
 }
@@ -292,6 +292,51 @@
 
 .chat-msg__meta .copy-btn:hover {
     color: #0d6efd;
+}
+
+/* ---------- Feedback Buttons ---------- */
+.chat-msg__meta .feedback-group {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.chat-msg__meta .feedback-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    color: #868e96;
+    font-size: 16px;
+    opacity: 0;
+    transition: opacity 0.2s ease, color 0.2s ease;
+}
+
+.chat-msg__bubble:hover .chat-msg__meta .feedback-btn,
+.chat-msg__meta .feedback-btn:focus {
+    opacity: 1;
+}
+
+.chat-msg__meta .feedback-btn:hover {
+    color: #0d6efd;
+}
+
+.chat-msg__meta .feedback-btn.feedback-btn--selected {
+    opacity: 1;
+    cursor: default;
+}
+
+.chat-msg__meta .feedback-btn.feedback-btn--up {
+    color: #22c55e !important;
+}
+
+.chat-msg__meta .feedback-btn.feedback-btn--down {
+    color: #dc3545 !important;
+}
+
+.chat-msg__meta .feedback-btn:disabled:not(.feedback-btn--selected) {
+    opacity: 0.3;
+    cursor: default;
 }
 
 /* ---------- Typing Indicator ---------- */
@@ -690,7 +735,7 @@
 
 /* ---------- Tab Content ---------- */
 .ai-tab-content {
-    height: calc(100vh - 280px);
+    height: calc(100vh - 180px);
     min-height: 400px;
 }
 

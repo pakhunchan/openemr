@@ -200,6 +200,61 @@ curl -s -X POST "https://openemr.pakhunchan.com/api/chat" \
   -d '{"message":"What medications?","patient_id":"<uuid>","conversation_id":"test"}'
 ```
 
+## Deploying Code Changes to ai-agent (Python)
+
+Python code changes require a container rebuild + restart (unlike the PHP module which is live-reloaded).
+
+```bash
+# Step 1: SCP the app directory to /tmp
+scp -i /tmp/openemr-key.pem -r ai-agent/app ec2-user@35.89.121.172:/tmp/ai-agent-app
+
+# Step 2: Copy into place, rebuild, and restart
+ssh -i /tmp/openemr-key.pem ec2-user@35.89.121.172 '
+  sudo cp -r /tmp/ai-agent-app/* /home/ec2-user/app/ai-agent/app/ &&
+  rm -rf /tmp/ai-agent-app &&
+  cd /home/ec2-user/app/deploy &&
+  sudo docker compose build ai-agent &&
+  sudo docker compose up -d ai-agent
+'
+
+# Step 3: Verify
+ssh -i /tmp/openemr-key.pem ec2-user@35.89.121.172 '
+  cd /home/ec2-user/app/deploy &&
+  sudo docker compose ps &&
+  curl -sf http://localhost:8000/api/health
+'
+```
+
+**Note:** If dependencies changed (pyproject.toml), the Docker build will install them. If only app code changed, the cached pip layer is reused and only the final COPY step runs.
+
+## Full Deploy Procedure (both components)
+
+When both oe-module-ai-assistant and ai-agent have changes:
+
+```bash
+# 1. Deploy PHP module (live instantly, no restart)
+scp -i /tmp/openemr-key.pem -r oe-module-ai-assistant/public ec2-user@35.89.121.172:/tmp/oe-module-public
+ssh -i /tmp/openemr-key.pem ec2-user@35.89.121.172 \
+  'sudo cp -r /tmp/oe-module-public/* /home/ec2-user/app/oe-module-ai-assistant/public/ && rm -rf /tmp/oe-module-public'
+
+# 2. Deploy Python agent (rebuild + restart)
+scp -i /tmp/openemr-key.pem -r ai-agent/app ec2-user@35.89.121.172:/tmp/ai-agent-app
+ssh -i /tmp/openemr-key.pem ec2-user@35.89.121.172 '
+  sudo cp -r /tmp/ai-agent-app/* /home/ec2-user/app/ai-agent/app/ &&
+  rm -rf /tmp/ai-agent-app &&
+  cd /home/ec2-user/app/deploy &&
+  sudo docker compose build ai-agent &&
+  sudo docker compose up -d ai-agent
+'
+
+# 3. Verify
+ssh -i /tmp/openemr-key.pem ec2-user@35.89.121.172 '
+  cd /home/ec2-user/app/deploy &&
+  sudo docker compose ps &&
+  curl -sf http://localhost:8000/api/health
+'
+```
+
 ## Known Gotchas
 
 1. **openemr.bootstrap.php must use injected variables.** OpenEMR's `ModulesApplication::loadCustomModule()` provides `$classLoader` and `$eventDispatcher` via `include()`. Do NOT construct `ModulesClassLoader` manually or use `OEGlobalsBag` — both fail during REST API bootstrapping (empty fileroot, null kernel).
@@ -212,6 +267,8 @@ curl -s -X POST "https://openemr.pakhunchan.com/api/chat" \
 
 5. **SCP requires two steps** due to file ownership. Always SCP to `/tmp/` then `sudo cp` to the app directory.
 
-6. **Docker commands need sudo** on EC2. The ec2-user is in the docker group but the socket permissions sometimes require sudo.
+6. **Docker commands need sudo** on EC2. The ec2-user is in the docker group but the socket permissions sometimes require sudo. This includes `docker compose build` — the buildx plugin is only discoverable with sudo.
+
+8. **docker-buildx plugin was a stub on V1.** The file at `/usr/local/lib/docker/cli-plugins/docker-buildx` was a 9-byte placeholder ("Not Found"). Fixed on 2026-02-27 by installing the real binary: `sudo curl -fsSL https://github.com/docker/buildx/releases/download/v0.19.3/buildx-v0.19.3.linux-amd64 -o /usr/local/lib/docker/cli-plugins/docker-buildx && sudo chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx`. If a new EC2 instance has the same problem, apply this fix.
 
 7. **Module must be registered in the `modules` DB table** for OpenEMR to load it. The v2 bootstrap script handles this. To check: `sudo docker compose exec -T mysql mariadb -u openemr -popenemr openemr -e "SELECT mod_name, mod_active FROM modules WHERE mod_directory='oe-module-ai-assistant';"`

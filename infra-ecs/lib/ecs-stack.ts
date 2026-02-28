@@ -8,6 +8,7 @@ import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as route53Targets from 'aws-cdk-lib/aws-route53-targets';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as ecr_assets from 'aws-cdk-lib/aws-ecr-assets';
 import { Construct } from 'constructs';
 import * as path from 'path';
 
@@ -191,6 +192,7 @@ export class EcsStack extends cdk.Stack {
     const container = taskDef.addContainer('OpenemrContainer', {
       image: ecs.ContainerImage.fromAsset(path.join(__dirname, '..', '..'), {
         file: 'infra-ecs/Dockerfile',
+        platform: ecr_assets.Platform.LINUX_AMD64,
         exclude: [
           'infra-ecs/cdk.out',
           'infra-ecs/node_modules',

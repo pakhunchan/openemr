@@ -1,10 +1,13 @@
 import asyncio
 import logging
+import os
 
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+
+import httpx
 
 from app.agent import get_history, run_agent
 
@@ -29,7 +32,13 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str
     session_id: str
+    run_id: str | None = None
     verification: dict | None = None
+
+
+class FeedbackRequest(BaseModel):
+    run_id: str
+    score: int  # 1 = thumbs up, 0 = thumbs down
 
 
 @app.get("/api/health")
@@ -40,12 +49,14 @@ async def health():
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
     verification = None
+    run_id = None
     try:
         result = await asyncio.wait_for(
             run_agent(req.patient_id, req.message, req.session_id),
             timeout=45,
         )
         response = result.response
+        run_id = result.run_id
         verification = result.verification or None
     except asyncio.TimeoutError:
         response = (
@@ -61,8 +72,28 @@ async def chat(req: ChatRequest):
     return ChatResponse(
         response=response,
         session_id=req.session_id,
+        run_id=run_id,
         verification=verification,
     )
+
+
+@app.post("/api/feedback")
+async def feedback(req: FeedbackRequest):
+    async with httpx.AsyncClient() as client:
+        resp = await client.post(
+            "https://api.smith.langchain.com/api/v1/feedback",
+            headers={
+                "X-Api-Key": os.environ.get("LANGCHAIN_API_KEY", ""),
+                "Content-Type": "application/json",
+            },
+            json={
+                "run_id": req.run_id,
+                "key": "user_feedback",
+                "score": req.score,
+            },
+            timeout=10,
+        )
+    return {"success": resp.status_code == 200}
 
 
 @app.get("/api/chat/history")

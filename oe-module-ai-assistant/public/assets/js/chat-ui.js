@@ -67,7 +67,7 @@
                 self.updateScrollButton();
             });
 
-            // Delegate copy buttons
+            // Delegate copy and feedback buttons
             this.elements.messagesContainer.addEventListener('click', function (e) {
                 var btn = e.target.closest('.copy-btn');
                 if (btn) {
@@ -77,6 +77,11 @@
                 var codeBtn = e.target.closest('.copy-code-btn');
                 if (codeBtn) {
                     self.handleCopyCode(codeBtn);
+                    return;
+                }
+                var fbBtn = e.target.closest('.feedback-btn');
+                if (fbBtn) {
+                    self.handleFeedback(fbBtn);
                 }
             });
         },
@@ -154,7 +159,7 @@
                 .then(function (data) {
                     self.removeTypingIndicator();
                     if (data.success) {
-                        self.appendMessage('assistant', data.response);
+                        self.appendMessage('assistant', data.response, data.run_id);
                     } else {
                         self.appendMessage('error', data.error || 'Unknown error');
                     }
@@ -200,12 +205,15 @@
             if (typing) typing.remove();
         },
 
-        appendMessage: function (role, text) {
+        appendMessage: function (role, text, runId) {
             var nearBottom = this.isNearBottom();
             var now = new Date();
 
             var msg = document.createElement('div');
             msg.className = 'chat-msg chat-msg--' + role + ' chat-msg--entering';
+            if (runId) {
+                msg.setAttribute('data-run-id', runId);
+            }
 
             // Avatar
             var avatar = document.createElement('div');
@@ -248,6 +256,25 @@
                 copyBtn.title = 'Copy message';
                 copyBtn.innerHTML = '<i class="fas fa-copy"></i>';
                 meta.appendChild(copyBtn);
+
+                var feedbackGroup = document.createElement('span');
+                feedbackGroup.className = 'feedback-group';
+
+                var thumbsUp = document.createElement('button');
+                thumbsUp.className = 'feedback-btn';
+                thumbsUp.title = 'Good response';
+                thumbsUp.setAttribute('data-score', '1');
+                thumbsUp.innerHTML = '<i class="far fa-thumbs-up"></i>';
+                feedbackGroup.appendChild(thumbsUp);
+
+                var thumbsDown = document.createElement('button');
+                thumbsDown.className = 'feedback-btn';
+                thumbsDown.title = 'Bad response';
+                thumbsDown.setAttribute('data-score', '0');
+                thumbsDown.innerHTML = '<i class="far fa-thumbs-down"></i>';
+                feedbackGroup.appendChild(thumbsDown);
+
+                meta.appendChild(feedbackGroup);
             }
 
             bubble.appendChild(meta);
@@ -285,6 +312,39 @@
             if (!code) return;
 
             this.copyToClipboard(code.textContent, btn);
+        },
+
+        handleFeedback: function (btn) {
+            var msgEl = btn.closest('.chat-msg');
+            if (!msgEl) return;
+            var runId = msgEl.getAttribute('data-run-id');
+            if (!runId) return;
+
+            var score = parseInt(btn.getAttribute('data-score'), 10);
+            var meta = btn.closest('.chat-msg__meta');
+            var buttons = meta.querySelectorAll('.feedback-btn');
+
+            // Highlight selected (filled icon + color), dim the other, disable both
+            for (var i = 0; i < buttons.length; i++) {
+                buttons[i].disabled = true;
+                if (buttons[i] === btn) {
+                    buttons[i].classList.add('feedback-btn--selected');
+                    buttons[i].classList.add(score === 1 ? 'feedback-btn--up' : 'feedback-btn--down');
+                    // Replace with solid (filled) icon
+                    btn.innerHTML = score === 1
+                        ? '<i class="fas fa-thumbs-up"></i>'
+                        : '<i class="fas fa-thumbs-down"></i>';
+                }
+            }
+
+            // Fire-and-forget POST
+            var formData = new FormData();
+            formData.append('action', 'feedback');
+            formData.append('run_id', runId);
+            formData.append('score', score);
+            formData.append('csrf_token_form', this.elements.csrf.value);
+
+            fetch(this.ajaxUrl, { method: 'POST', body: formData });
         },
 
         copyToClipboard: function (text, btn) {

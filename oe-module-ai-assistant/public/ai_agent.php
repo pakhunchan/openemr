@@ -22,7 +22,7 @@ $webroot = $GLOBALS['webroot'] ?? '';
 $csrfToken = CsrfUtils::collectCsrfToken();
 $modulePath = $webroot . '/interface/modules/custom_modules/oe-module-ai-assistant';
 
-$plannerModel = 'gpt-4o-mini';
+$plannerModel = 'gpt-4.1-mini';
 
 // Medications: from prescriptions table with provider name
 $medSql = "SELECT p.drug, p.drug_dosage_instructions, p.start_date, p.active,

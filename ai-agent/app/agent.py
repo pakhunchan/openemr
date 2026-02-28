@@ -105,8 +105,8 @@ Rules:
 - Be direct — lead with findings, not generic warnings.
 """
 
-PLANNER_MODEL = "gpt-4o-mini"
-EVALUATOR_MODEL = "gpt-4o-mini"
+PLANNER_MODEL = "gpt-4.1-mini"
+EVALUATOR_MODEL = "gpt-4.1-mini"
 MAX_TOOL_ROUNDS = 6
 RECURSION_LIMIT = 25  # LangGraph safety net
 
@@ -119,6 +119,7 @@ RECURSION_LIMIT = 25  # LangGraph safety net
 class CircuitBreaker:
     """Tracks tool calls and detects repeated identical invocations."""
 
+    # TODO: tighten max_repeats to 1 — no current tool benefits from repeated identical calls
     def __init__(self, max_repeats: int = 3):
         self.call_history: dict[str, int] = {}
         self.max_repeats = max_repeats
@@ -406,6 +407,12 @@ def create_agent(patient_id: str, circuit_breaker: CircuitBreaker, data_store: D
             return {"messages": [AIMessage(content=result.refusal_message)]}
         return {"messages": []}
 
+    # TODO: Dynamically remove zero-arg patient data tools (get_patient_medications,
+    # get_patient_allergies, get_patient_conditions) after they've been called, by
+    # rebinding tools on each planner invocation. Reduces tool list from 7→4 after
+    # initial data fetch. rebind_tools() is cheap (local operation), and fewer tool
+    # options should improve planner accuracy. Don't remove parameterized tools like
+    # get_drug_safety_info — they take different args each call. Run evals before/after.
     async def planner(state):
         messages = [SystemMessage(content=PLANNER_PROMPT)] + state["messages"]
         response = await planner_model.ainvoke(messages)

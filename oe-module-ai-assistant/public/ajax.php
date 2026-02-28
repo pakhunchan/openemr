@@ -24,10 +24,10 @@ if (!CsrfUtils::verifyCsrfToken($csrfToken)) {
 
 $action = $_POST['action'] ?? '';
 $pid = $_SESSION['pid'] ?? '';
+$agentUrl = $GLOBALS['oe_ai_agent_url'] ?? 'http://host.docker.internal:8000';
 
 if ($action === 'chat') {
     $message = $_POST['message'] ?? '';
-    $agentUrl = $GLOBALS['oe_ai_agent_url'] ?? 'http://host.docker.internal:8000';
 
     // Get patient UUID from PID
     $patientRow = sqlQuery("SELECT uuid FROM patient_data WHERE pid = ?", [$pid]);
@@ -66,6 +66,7 @@ if ($action === 'chat') {
         echo json_encode([
             'success' => true,
             'response' => $data['response'],
+            'run_id' => $data['run_id'] ?? null,
         ]);
     } else {
         $errorMsg = $data['error'] ?? $data['detail'] ?? "Agent returned HTTP $httpCode";
@@ -74,6 +75,35 @@ if ($action === 'chat') {
             'error' => $errorMsg,
         ]);
     }
+    exit;
+}
+
+if ($action === 'feedback') {
+    $runId = $_POST['run_id'] ?? '';
+    $score = intval($_POST['score'] ?? -1);
+
+    if (empty($runId) || $score < 0 || $score > 1) {
+        echo json_encode(['success' => false, 'error' => 'Invalid feedback parameters']);
+        exit;
+    }
+
+    $ch = curl_init($agentUrl . '/api/feedback');
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode([
+            'run_id' => $runId,
+            'score' => $score,
+        ]),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_SSL_VERIFYPEER => false,
+    ]);
+    $result = curl_exec($ch);
+    curl_close($ch);
+
+    echo json_encode(['success' => true]);
     exit;
 }
 
