@@ -12,12 +12,14 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import yaml
 
 from app.agent import AgentResult, run_agent
@@ -115,6 +117,31 @@ def check_assertions(case: TestCase, result: AgentResult) -> list[str]:
     return failures
 
 
+async def post_eval_feedback(run_id: str, passed: bool, failures: list[str]) -> None:
+    """Post eval pass/fail feedback to LangSmith."""
+    api_key = os.environ.get("LANGCHAIN_API_KEY", "")
+    if not api_key:
+        return
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                "https://api.smith.langchain.com/api/v1/feedback",
+                headers={
+                    "X-Api-Key": api_key,
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "run_id": run_id,
+                    "key": "eval_result",
+                    "score": 1 if passed else 0,
+                    "comment": "; ".join(failures) if failures else "passed",
+                },
+                timeout=10,
+            )
+    except Exception:
+        pass  # don't let feedback failures break the eval run
+
+
 async def run_test_case(case: TestCase, verbose: bool = False, semaphore: asyncio.Semaphore | None = None) -> TestResult:
     """Run a single golden set test case with mocked patient data tools."""
     async def _run() -> TestResult:
@@ -135,7 +162,13 @@ async def run_test_case(case: TestCase, verbose: bool = False, semaphore: asynci
                 patch("app.agent.get_patient_conditions", mock_conditions),
             ):
                 result = await asyncio.wait_for(
-                    run_agent(case.patient_id, case.query, session_id),
+                    run_agent(
+                        case.patient_id, case.query, session_id,
+                        langsmith_extra={
+                            "metadata": {"test_case_id": case.id, "category": case.category},
+                            "tags": ["eval", case.category],
+                        },
+                    ),
                     timeout=120,
                 )
         except asyncio.TimeoutError:
@@ -152,6 +185,11 @@ async def run_test_case(case: TestCase, verbose: bool = False, semaphore: asynci
             )
 
         failures = check_assertions(case, result)
+
+        # Post eval feedback to LangSmith
+        if result.run_id:
+            passed = len(failures) == 0
+            await post_eval_feedback(result.run_id, passed, failures)
 
         if verbose:
             print(f"\n  Response preview: {result.response[:200]}...")
@@ -203,6 +241,20 @@ def print_summary(results: list[TestResult]) -> None:
 
 
 async def main() -> None:
+    # Load LANGCHAIN_API_KEY from repo-root .env.local (same path as app/auth.py)
+    env_file = Path(__file__).resolve().parent.parent.parent / ".env.local"
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            line = line.strip()
+            if line and "=" in line and not line.startswith("#"):
+                key, value = line.split("=", 1)
+                if key == "LANGCHAIN_API_KEY":
+                    os.environ[key] = value
+
+    # Enable LangSmith tracing and route eval traces to a dedicated project
+    os.environ["LANGCHAIN_TRACING_V2"] = "true"
+    os.environ["LANGCHAIN_PROJECT"] = "OpenEMR-evals"
+
     parser = argparse.ArgumentParser(description="Golden set evaluator")
     parser.add_argument("--filter", help="Run only a specific test case ID")
     parser.add_argument("--category", help="Run only a specific category")
