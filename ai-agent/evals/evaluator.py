@@ -10,19 +10,31 @@ Usage:
 
 import argparse
 import asyncio
+import hashlib
 import json
 import logging
 import os
+import subprocess
 import sys
+import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
 import yaml
 
-from app.agent import AgentResult, run_agent
+from app.agent import (
+    EVALUATOR_MODEL,
+    EVALUATOR_PROMPT,
+    PLANNER_MODEL,
+    PLANNER_PROMPT,
+    AgentResult,
+    run_agent,
+)
+from app.verification import VERIFIER_MODEL
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 CASES_DIR = Path(__file__).parent / "cases"
@@ -46,6 +58,7 @@ class TestResult:
     response: str = ""
     tools_called: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
+    duration_seconds: float = 0.0
 
 
 def load_fixtures(patient_id: str) -> dict[str, list[dict]]:
@@ -203,10 +216,16 @@ async def run_test_case(case: TestCase, verbose: bool = False, semaphore: asynci
             failures=failures,
         )
 
+    async def _timed_run() -> TestResult:
+        t0 = time.monotonic()
+        result = await _run()
+        result.duration_seconds = round(time.monotonic() - t0, 1)
+        return result
+
     if semaphore:
         async with semaphore:
-            return await _run()
-    return await _run()
+            return await _timed_run()
+    return await _timed_run()
 
 
 def print_summary(results: list[TestResult]) -> None:
@@ -238,6 +257,85 @@ def print_summary(results: list[TestResult]) -> None:
     print(f"\n{'=' * 70}")
     print(f"TOTAL: {passed}/{total} passed, {failed} failed")
     print("=" * 70)
+
+
+RESULTS_DIR = Path(__file__).parent / "results"
+
+
+def save_results(
+    results: list[TestResult],
+    filter_id: str | None,
+    filter_category: str | None,
+) -> None:
+    """Append one JSON line to evals/results/eval_log.jsonl summarizing this run."""
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    log_path = RESULTS_DIR / "eval_log.jsonl"
+
+    # Git commit (short hash)
+    try:
+        git_commit = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.strip()
+    except Exception:
+        git_commit = "unknown"
+
+    # Prompt hashes
+    prompt_hashes = {
+        "planner": hashlib.sha256(PLANNER_PROMPT.encode()).hexdigest()[:12],
+        "evaluator": hashlib.sha256(EVALUATOR_PROMPT.encode()).hexdigest()[:12],
+    }
+
+    # Group by category
+    by_category: dict[str, dict] = {}
+    for r in results:
+        cat = r.test_case.category
+        if cat not in by_category:
+            by_category[cat] = {"total": 0, "passed": 0, "failed": 0}
+        by_category[cat]["total"] += 1
+        if r.passed:
+            by_category[cat]["passed"] += 1
+        else:
+            by_category[cat]["failed"] += 1
+
+    total = len(results)
+    passed = sum(1 for r in results if r.passed)
+
+    entry = {
+        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
+        "git_commit": git_commit,
+        "models": {
+            "planner": PLANNER_MODEL,
+            "evaluator": EVALUATOR_MODEL,
+            "verifier": VERIFIER_MODEL,
+        },
+        "prompt_hashes": prompt_hashes,
+        "filter": filter_id,
+        "category_filter": filter_category,
+        "by_category": by_category,
+        "totals": {
+            "total": total,
+            "passed": passed,
+            "failed": total - passed,
+            "pass_rate": round(passed / total, 2) if total else 0,
+        },
+        "duration_seconds": round(sum(r.duration_seconds for r in results), 1),
+        "cases": [
+            {
+                "id": r.test_case.id,
+                "category": r.test_case.category,
+                "passed": r.passed,
+                "failures": r.failures,
+                "duration_seconds": r.duration_seconds,
+            }
+            for r in results
+        ],
+    }
+
+    with open(log_path, "a") as f:
+        f.write(json.dumps(entry) + "\n")
+
+    print(f"\nResults saved to {log_path}")
 
 
 async def main() -> None:
@@ -291,6 +389,7 @@ async def main() -> None:
     results = await asyncio.gather(*(run_and_report(case) for case in cases))
 
     print_summary(list(results))
+    save_results(list(results), args.filter, args.category)
 
     sys.exit(0 if all(r.passed for r in results) else 1)
 
