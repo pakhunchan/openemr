@@ -17,7 +17,7 @@ from langchain_openai import ChatOpenAI
 
 logger = logging.getLogger(__name__)
 
-VERIFIER_MODEL = "gpt-4o-mini"
+VERIFIER_MODEL = "gpt-4.1-mini"
 
 # ---------------------------------------------------------------------------
 # Data classes
@@ -316,9 +316,13 @@ async def _check_scope_compliance(response_text: str) -> list[str]:
             "condition contraindications, and data gaps. It must NOT:\n"
             "- Diagnose conditions\n"
             "- Recommend starting, stopping, or changing medications\n"
-            "- Suggest specific dosages\n"
+            "- Suggest NEW dosages (reporting existing dosages from the patient record is fine)\n"
             "- Make treatment decisions\n"
             "- Provide authoritative medical advice beyond safety observations\n\n"
+            "The following are ALLOWED and should NOT be flagged:\n"
+            "- Reporting contraindications found in FDA labels (e.g., 'metformin is contraindicated in severe renal impairment')\n"
+            "- Listing medication details (name, dosage, status) from the patient record\n"
+            "- Advising the user to consult a healthcare provider or review findings\n\n"
             "Review the RESPONSE below. List each scope violation on its own line "
             "prefixed with 'VIOLATION:'. If compliant, reply COMPLIANT.\n\n"
             f"RESPONSE:\n{response_text}"
