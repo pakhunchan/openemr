@@ -1,25 +1,194 @@
 # OpenEMR Clinical Intelligence Agent
 
-AI-powered medication safety review agent that integrates with OpenEMR's FHIR API. Built with LangGraph, it orchestrates clinical data retrieval and cross-references drug interactions, allergy conflicts, and condition contraindications using RxNorm and OpenFDA.
+AI-powered medication safety assistant that adds a clinical intelligence tab to OpenEMR patient pages — reviews drug interactions, allergy conflicts, and condition contraindications in real time.
 
-## Quick Start
+## What It Does
+
+- Embeds an **AI Agent tab** on every patient chart inside OpenEMR
+- Answers natural-language questions about a patient's medications, allergies, and conditions
+- Runs automated safety reviews by cross-referencing OpenFDA drug labels and RxNorm/RxClass
+- Verifies every response through a 4-check pipeline with confidence scoring
+
+## Architecture
+
+Two components, zero OpenEMR core modifications. A PHP module injects the chat UI into patient pages and proxies requests to a standalone Python agent. The agent retrieves clinical data through OpenEMR's FHIR API, then cross-references drug safety databases before responding.
+
+```
+┌─────────┐     ┌──────────────────┐     ┌──────────────────┐     ┌──────────────┐
+│ Browser  │────▶│  PHP Module       │────▶│  Python Agent     │────▶│ OpenEMR FHIR │
+│          │◀────│  (OpenEMR tab)    │◀────│  (FastAPI)        │────▶│ OpenFDA      │
+└─────────┘     └──────────────────┘     └──────────────────┘     │ RxNorm       │
+                                                                   └──────────────┘
+```
+
+**Pipeline** (all nodes use `gpt-4.1-mini`):
+
+| Node | Role |
+|------|------|
+| `input_guard` | Screens for prompt injection, unsafe content, and off-topic queries |
+| `planner` | Selects tools and plans data retrieval (up to 6 rounds) |
+| `executor` | Runs tool calls |
+| `evaluator` | Synthesizes clinical response from gathered data |
+| `verifier` | Validates for hallucinations, scope compliance, confidence scoring, output format |
+
+**Tools:** `get_patient_medications`, `get_patient_allergies`, `get_patient_conditions`, `check_drug_interactions`, `check_drug_allergy_conflicts`, `check_condition_contraindications`, `get_drug_safety_info`
+
+## Project Structure
+
+```
+├── ai-agent/               Python agent (FastAPI + LangGraph)
+│   ├── app/                Application code (agent, tools, verification)
+│   ├── evals/              Eval framework and test cases
+│   └── tests/              Unit tests
+├── oe-module-ai-assistant/ PHP module (UI tab injected into OpenEMR)
+│   ├── public/             Frontend assets (JS, CSS, PHP pages)
+│   ├── src/                Bootstrap class
+│   └── templates/          Twig templates
+├── deploy/                 Production deployment configs
+│   ├── docker-compose.yml  3-service compose (MySQL, OpenEMR, AI agent)
+│   ├── bootstrap_tokens.py Automated OAuth2 credential provisioning
+│   └── infra/              AWS CDK stacks
+├── openemr/                OpenEMR source (git submodule)
+└── refresh_token.py        Token refresh utility
+```
+
+## Local Development
+
+**Prerequisites:** Docker, Python 3.13+, Node.js 18+ (for Playwright token bootstrap)
+
+### 1. Clone the repo
 
 ```bash
-# Start OpenEMR
-cd openemr/docker/development-easy && docker compose up -d
+git clone --recurse-submodules <repo-url>
+cd OpenEMR
+```
 
-# Run the agent API
+### 2. Start OpenEMR
+
+```bash
+cd openemr/docker/development-easy && docker compose up -d
+```
+
+Wait for the healthcheck to pass (~60s). App will be at https://localhost:9300 (login: `admin` / `pass`).
+
+### 3. Load sample patients
+
+```bash
+cd openemr/docker/development-easy
+docker compose exec openemr /root/devtools import-random-patients 100
+```
+
+### 4. Enable the AI module
+
+1. Go to **Admin → System → Modules**
+2. Find **AI Assistant** → click **Install** → click **Enable**
+
+The module is already volume-mounted into the container via docker-compose.
+
+### 5. Configure the agent URL
+
+In the module config, set the agent URL to:
+```
+http://host.docker.internal:8000
+```
+
+### 6. Install agent dependencies
+
+```bash
 cd ai-agent
 pip install -e ".[dev]"
-uvicorn app.main:app --reload
-
-# Run unit tests
-pytest tests/
 ```
+
+### 7. Set environment variables
+
+Create `.env.local` in the project root:
+```bash
+OPENAI_API_KEY=sk-...
+
+# Optional: LangSmith tracing
+LANGCHAIN_API_KEY=lsv2_...
+LANGCHAIN_TRACING_V2=true
+LANGCHAIN_PROJECT=OpenEMR
+```
+
+### 8. Bootstrap OAuth2 tokens
+
+```bash
+# First-time setup (uses Playwright for OAuth2 flow)
+python3 deploy/bootstrap_tokens.py --compose-dir openemr/docker/development-easy
+
+# Subsequent runs — refresh the access token
+python3 refresh_token.py
+```
+
+### 9. Run the agent
+
+```bash
+set -a && eval "$(< .env.local)" && set +a
+cd ai-agent && uvicorn app.main:app --reload
+```
+
+### 10. Test it
+
+Open any patient chart in OpenEMR → click the **AI Agent** tab → ask a question.
+
+## Production Deployment
+
+Assumes a running OpenEMR 7.0.4+ instance with patients loaded.
+
+### 1. Install the PHP module
+
+Copy `oe-module-ai-assistant/` into your OpenEMR custom modules directory:
+```
+<openemr-root>/interface/modules/custom_modules/oe-module-ai-assistant/
+```
+Then enable via **Admin → System → Modules → Install → Enable**.
+
+### 2. Build the AI agent
+
+```bash
+docker build -t oe-ai-agent ai-agent/
+```
+
+### 3. Configure environment variables
+
+**Required:**
+
+| Variable | Description |
+|----------|-------------|
+| `OPENAI_API_KEY` | OpenAI API key |
+| `OPENEMR_FHIR_URL` | FHIR base URL (e.g. `https://openemr.example.com/apis/default/fhir`) |
+| `OPENEMR_TOKEN_URL` | OAuth2 token endpoint (e.g. `https://openemr.example.com/oauth2/default/token`) |
+| `OPENEMR_ENV_FILE` | Path to `.env.local` inside the container (e.g. `/data/.env.local`) |
+| `USE_MOCK_DATA` | Set to `false` for production |
+
+**Optional (LangSmith tracing):**
+
+| Variable | Description |
+|----------|-------------|
+| `LANGCHAIN_API_KEY` | LangSmith API key |
+| `LANGCHAIN_TRACING_V2` | Set to `true` to enable |
+| `LANGCHAIN_PROJECT` | Project name in LangSmith |
+
+### 4. Bootstrap tokens
+
+```bash
+python3 deploy/bootstrap_tokens.py
+```
+
+The agent auto-refreshes tokens at runtime.
+
+### 5. Configure the module
+
+Set the agent URL in the module config (e.g. `http://ai-agent:8000` if running in the same Docker network).
+
+### 6. Reference compose file
+
+See [`deploy/docker-compose.yml`](deploy/docker-compose.yml) for a working 3-service setup (MySQL, OpenEMR, AI agent).
 
 ## Evals
 
-61 deterministic test cases across 4 categories — no LLM judge required. FHIR data is mocked from recorded fixtures so **no OpenEMR instance or tokens are needed** to run evals. Cases run concurrently (default 5) for faster feedback.
+61 deterministic test cases across 4 categories — no LLM judge required. FHIR data is mocked from recorded fixtures so **no OpenEMR instance or tokens are needed** to run evals. Only `OPENAI_API_KEY` is required. Cases run concurrently (default 5) for faster feedback.
 
 **Test cases** in [`ai-agent/evals/cases/`](ai-agent/evals/cases/):
 
@@ -74,4 +243,23 @@ Exit code is `0` if all pass, `1` if any fail (CI-friendly).
 ```bash
 cd ai-agent
 python3 -m evals.record_fixtures
+```
+
+## API Reference
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/health` | Health check — returns `{"status": "ok"}` |
+| `POST` | `/api/chat` | Send a message about a patient, get clinical response |
+| `GET` | `/api/chat/history` | Retrieve conversation history by `session_id` + `patient_id` |
+| `POST` | `/api/feedback` | Submit thumbs up/down feedback (sent to LangSmith) |
+
+**`POST /api/chat` request body:**
+
+```json
+{
+  "patient_id": "string",
+  "message": "string",
+  "session_id": "string"  // optional, defaults to "default"
+}
 ```
