@@ -1,10 +1,13 @@
 """Tools for retrieving patient data from OpenEMR FHIR API."""
 
 import asyncio
+import base64
 import os
 import re
+from datetime import datetime, timedelta
 
 import httpx
+from langchain_openai import ChatOpenAI
 from langsmith import traceable
 
 from app.auth import token_manager
@@ -249,3 +252,82 @@ async def get_patient_conditions(patient_id: str) -> list[dict]:
         })
 
     return conditions
+
+
+@traceable(run_type="tool", name="get_patient_clinical_notes")
+async def get_patient_clinical_notes(patient_id: str) -> str:
+    """Retrieve and summarize the patient's clinical notes from the past year.
+
+    Fetches DocumentReference resources from the FHIR API, decodes base64
+    note content, and uses an LLM to synthesize a concise summary of condition
+    status and trends.
+    """
+    if _USE_MOCK:
+        return "No clinical notes found for this patient."
+
+    headers = await token_manager.get_headers()
+    one_year_ago = (datetime.now() - timedelta(days=365)).strftime("%Y-%m-%d")
+
+    async with httpx.AsyncClient(verify=False) as client:
+        resp = await client.get(
+            f"{FHIR_BASE}/DocumentReference",
+            params={
+                "patient": patient_id,
+                "category": "clinical-note",
+                "date": f"ge{one_year_ago}",
+            },
+            headers=headers,
+        )
+        resp.raise_for_status()
+        bundle = resp.json()
+
+    # Parse entries and decode note content
+    notes: list[tuple[str, str]] = []  # (date, text)
+    for entry in bundle.get("entry", []):
+        resource = entry.get("resource", {})
+        date = resource.get("date", "unknown date")
+
+        # Get base64-encoded content from first attachment
+        content_list = resource.get("content", [])
+        if not content_list:
+            continue
+        attachment = content_list[0].get("attachment", {})
+        b64_data = attachment.get("data")
+        if not b64_data:
+            continue
+
+        try:
+            text = base64.b64decode(b64_data).decode("utf-8", errors="replace")
+        except Exception:
+            continue
+
+        # Strip HTML tags if present
+        text = _strip_html(text) if "<" in text else text
+        text = text.strip()
+        if text:
+            notes.append((date, text))
+
+    if not notes:
+        return "No clinical notes found for this patient."
+
+    # Sort by date (newest first) and concatenate
+    notes.sort(key=lambda x: x[0], reverse=True)
+    combined = "\n\n".join(f"--- Note from {date} ---\n{text}" for date, text in notes)
+
+    # Safety valve: truncate at 50K chars
+    if len(combined) > 50_000:
+        combined = combined[:50_000] + "\n\n[Truncated — additional notes omitted]"
+
+    # Synthesize with LLM
+    llm = ChatOpenAI(model="gpt-4.1-mini", request_timeout=60)
+    synthesis_prompt = (
+        "You are a clinical summarizer. Given the following clinical notes for a patient, "
+        "produce a concise summary covering:\n"
+        "1. Key conditions and their current status\n"
+        "2. Notable trends or changes over time\n"
+        "3. Recent interventions or plan changes\n\n"
+        "Be factual and concise. Use bullet points.\n\n"
+        f"{combined}"
+    )
+    response = await llm.ainvoke(synthesis_prompt)
+    return response.content

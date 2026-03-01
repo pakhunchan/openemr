@@ -23,6 +23,7 @@ from app.tools.allergy_check import (
 from app.tools.drug_safety import check_drug_interactions, get_drug_safety_info
 from app.tools.patient_data import (
     get_patient_allergies,
+    get_patient_clinical_notes,
     get_patient_conditions,
     get_patient_medications,
 )
@@ -55,6 +56,7 @@ Available tools:
    - get_patient_medications — current medication list
    - get_patient_allergies — allergy list
    - get_patient_conditions — condition/diagnosis list
+   - get_patient_clinical_notes — summarized clinical notes from past year
 
 2. **Cross-reference safety checks** (no arguments — they automatically use data \
 already gathered in step 1):
@@ -74,6 +76,8 @@ check_condition_contraindications in parallel.
 Adapt to what the user actually asks:
 - "Show me medications" → only call get_patient_medications.
 - "What are my allergies?" → only call get_patient_allergies.
+- "What's in my recent notes?" → call get_patient_clinical_notes only.
+- "How has my condition been trending?" → call get_patient_clinical_notes only.
 - "Review medications for safety" → do the full 2-round workflow.
 - Simple follow-up question → answer from conversation history without calling tools.
 
@@ -223,6 +227,9 @@ def build_tools(
         data_store.conditions = result
         return json.dumps(result, indent=2)
 
+    async def _get_clinical_notes() -> str:
+        return await get_patient_clinical_notes(patient_id)
+
     # -- Cross-reference tools (zero-arg, read from data_store) --
 
     async def _check_drug_interactions() -> str:
@@ -274,6 +281,17 @@ def build_tools(
                 "Retrieve the patient's conditions from OpenEMR. "
                 "Returns a list of conditions with name, status, onset_date, "
                 "and abatement_date."
+            ),
+            args_schema=EmptyInput,
+        ),
+        StructuredTool.from_function(
+            coroutine=_wrap(_get_clinical_notes, "get_patient_clinical_notes"),
+            name="get_patient_clinical_notes",
+            description=(
+                "Retrieve and summarize the patient's clinical notes from the "
+                "past year. Returns an LLM-synthesized summary of condition "
+                "status, trends, and recent plan changes from progress notes, "
+                "H&Ps, and other clinical documentation."
             ),
             args_schema=EmptyInput,
         ),
