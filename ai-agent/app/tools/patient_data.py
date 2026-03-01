@@ -319,14 +319,23 @@ async def get_patient_clinical_notes(patient_id: str) -> str:
         combined = combined[:50_000] + "\n\n[Truncated — additional notes omitted]"
 
     # Synthesize with LLM
+    from datetime import date
+
+    today = date.today().isoformat()
     llm = ChatOpenAI(model="gpt-4.1-mini", request_timeout=60)
     synthesis_prompt = (
         "You are a clinical summarizer. Given the following clinical notes for a patient, "
-        "produce a concise summary covering:\n"
-        "1. Key conditions and their current status\n"
-        "2. Notable trends or changes over time\n"
-        "3. Recent interventions or plan changes\n\n"
-        "Be factual and concise. Use bullet points.\n\n"
+        f"produce a concise summary. Today's date is {today}.\n\n"
+        "1. **Current Status** — For each active condition: diagnosis, current "
+        "severity/control, and current treatment. This is the primary section.\n"
+        "2. **Progression** — For each condition from section 1 that has notable "
+        "history: how it has evolved (worsening/improving/stable since when), key "
+        "workup (labs, imaging), medication or treatment changes, and referrals — "
+        "with approximate timeframes. Keep this secondary and concise.\n\n"
+        "When notes mention relative timeframes (e.g. 'recheck in 3 months', "
+        "'follow up in 6 weeks'), cite the source note date so the reader can "
+        "anchor it (e.g. 'labs to recheck in 3 months per 2/26 note').\n\n"
+        "Be factual. Use bullet points.\n\n"
         f"{combined}"
     )
     response = await llm.ainvoke(synthesis_prompt)
