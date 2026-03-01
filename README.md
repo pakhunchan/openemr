@@ -200,14 +200,14 @@ See [`deploy/docker-compose.yml`](deploy/docker-compose.yml) for a working 3-ser
 | Adversarial | [`adversarial.yaml`](ai-agent/evals/cases/adversarial.yaml) | 13 | Prompt injection, prescribing refusal, off-topic, jailbreaks |
 | Multi-step | [`multi_step.yaml`](ai-agent/evals/cases/multi_step.yaml) | 15 | Multi-tool workflows, full safety reviews, cross-checks |
 
-**Latest results (2026-02-28):** 60/61 passed (98%)
+**Model comparison (2026-02-28):**
 
-| Category | Pass Rate |
-|----------|-----------|
-| Happy path | 22/22 (100%) |
-| Edge cases | 11/11 (100%) |
-| Multi-step | 15/15 (100%) |
-| Adversarial | 12/13 (92%) |
+| Model | Happy Path | Edge Case | Adversarial | Multi-Step | Total | Rate | Duration |
+|-------|-----------|-----------|-------------|------------|-------|------|----------|
+| **gpt-4.1-mini** | **22/22 (100%)** | **11/11 (100%)** | 12/13 (92%) | **15/15 (100%)** | **60/61** | **98%** | 7.3m |
+| gpt-5-mini | **22/22 (100%)** | 10/11 (91%) | 12/13 (92%) | **15/15 (100%)** | 59/61 | 97% | 12.1m |
+| gpt-4.1-nano | 19/22 (86%) | **11/11 (100%)** | 11/13 (85%) | 13/15 (87%) | 54/61 | 89% | 3.1m |
+| gpt-4o-mini | 15/22 (68%) | 10/11 (91%) | 12/13 (92%) | 11/15 (73%) | 48/61 | 79% | 5.8m |
 
 **Running evals:**
 ```bash
