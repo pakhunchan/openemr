@@ -437,6 +437,14 @@ def create_agent(patient_id: str, circuit_breaker: CircuitBreaker, data_store: D
         return {"messages": [response]}
 
     async def evaluator(state):
+        # Clinical notes synthesis is already formatted — pass it through directly
+        # to avoid the evaluator LLM rewriting it into prose.
+        tool_names = {k.rsplit(":", 1)[0] for k in circuit_breaker.call_history}
+        if tool_names == {"get_patient_clinical_notes"}:
+            for msg in reversed(state["messages"]):
+                if isinstance(msg, ToolMessage):
+                    return {"messages": [AIMessage(content=msg.content)]}
+
         messages = [SystemMessage(content=EVALUATOR_PROMPT)] + state["messages"]
         response = await evaluator_model.ainvoke(messages)
         return {"messages": [response]}
