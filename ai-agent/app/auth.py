@@ -50,6 +50,14 @@ class TokenManager:
     def __init__(self, env_file: Path = _ENV_FILE) -> None:
         self._env_file = env_file
         self._env = _load_env(env_file)
+        # Fall back to os.environ for keys not in the env file
+        # (ECS injects secrets as environment variables, not files)
+        for key in (
+            "OPENEMR_CLIENT_ID", "OPENEMR_CLIENT_SECRET",
+            "OPENEMR_PASSWORD", "OPENEMR_ACCESS_TOKEN", "OPENEMR_REFRESH_TOKEN",
+        ):
+            if key not in self._env and key in os.environ:
+                self._env[key] = os.environ[key]
         self._access_token: str = self._env.get("OPENEMR_ACCESS_TOKEN", "")
 
     def _is_valid(self, buffer_seconds: int = 300) -> bool:
