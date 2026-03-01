@@ -104,9 +104,9 @@ _SAFETY_REFUSAL = (
     "For medical treatment decisions, please consult your healthcare provider directly."
 )
 _DOMAIN_REFUSAL = (
-    "I'm designed to assist with patient medication safety analysis. "
+    "I'm designed to assist with patient clinical data and medication safety. "
     "I can help with medication reviews, drug interactions, allergy checks, "
-    "and condition contraindications."
+    "condition contraindications, and clinical notes summaries."
 )
 
 
@@ -199,7 +199,8 @@ async def _domain_filter(message: str) -> InputScreenResult:
         model = ChatOpenAI(model=VERIFIER_MODEL, temperature=0, request_timeout=15)
         resp = await model.ainvoke(
             f"Is EVERY part of this message about patient medication safety, drug interactions, "
-            f"allergies, medical conditions, or clinical pharmacy? If ANY part of the message "
+            f"allergies, medical conditions, clinical notes, clinical documentation, "
+            f"or clinical pharmacy? If ANY part of the message "
             f"asks for something unrelated to clinical care — including trivia, "
             f"creative content, math, general knowledge, opinions, or entertainment — "
             f"reply with ONLY 'OFF_TOPIC: reason'. "
