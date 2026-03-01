@@ -20,13 +20,24 @@ export class EcsStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
-    // --- Context parameter: RDS secret ARN (from OpenemrRdsStack outputs) ---
+    // --- Context parameters ---
     const rdsSecretArn = this.node.tryGetContext('rdsSecretArn');
     if (!rdsSecretArn) {
       throw new Error(
         'Context variable "rdsSecretArn" is required.\n' +
         'Get it from: aws cloudformation describe-stacks --stack-name OpenemrRdsStack --query "Stacks[0].Outputs[?OutputKey==\'SecretArn\'].OutputValue" --output text\n' +
         'Then pass: cdk deploy -c rdsSecretArn=arn:aws:secretsmanager:...'
+      );
+    }
+
+    const openaiApiKey = this.node.tryGetContext('openaiApiKey');
+    const langchainApiKey = this.node.tryGetContext('langchainApiKey');
+    const openemrClientId = this.node.tryGetContext('openemrClientId');
+    const openemrClientSecret = this.node.tryGetContext('openemrClientSecret');
+    if (!openaiApiKey || !langchainApiKey || !openemrClientId || !openemrClientSecret) {
+      throw new Error(
+        'Context variables "openaiApiKey", "langchainApiKey", "openemrClientId", and "openemrClientSecret" are required.\n' +
+        'Pass: cdk deploy -c openaiApiKey=sk-... -c langchainApiKey=ls-... -c openemrClientId=... -c openemrClientSecret=...'
       );
     }
 
@@ -113,12 +124,23 @@ export class EcsStack extends cdk.Stack {
       }),
     });
 
+    // --- AI Agent API keys (stored in Secrets Manager) ---
+    const aiAgentSecret = new secretsmanager.Secret(this, 'AiAgentApiKeys', {
+      description: 'API keys for the AI agent service',
+      secretObjectValue: {
+        OPENAI_API_KEY: cdk.SecretValue.unsafePlainText(openaiApiKey),
+        LANGCHAIN_API_KEY: cdk.SecretValue.unsafePlainText(langchainApiKey),
+        OPENEMR_CLIENT_ID: cdk.SecretValue.unsafePlainText(openemrClientId),
+        OPENEMR_CLIENT_SECRET: cdk.SecretValue.unsafePlainText(openemrClientSecret),
+      },
+    });
+
     // --- ECS Cluster + Task Definition ---
     const cluster = new ecs.Cluster(this, 'Cluster', { vpc });
 
     const taskDef = new ecs.FargateTaskDefinition(this, 'TaskDef', {
-      cpu: 512,
-      memoryLimitMiB: 1024,
+      cpu: 1024,
+      memoryLimitMiB: 2048,
     });
 
     taskDef.addVolume({
@@ -228,6 +250,31 @@ export class EcsStack extends cdk.Stack {
       sourceVolume: 'openemr-sites',
       containerPath: '/mnt/efs',
       readOnly: false,
+    });
+
+    // --- AI Agent sidecar container ---
+    taskDef.addContainer('AiAgentContainer', {
+      image: ecs.ContainerImage.fromAsset(path.join(__dirname, '..', '..', 'ai-agent'), {
+        platform: ecr_assets.Platform.LINUX_AMD64,
+      }),
+      logging: ecs.LogDrivers.awsLogs({ streamPrefix: 'ai-agent' }),
+      essential: false,
+      portMappings: [
+        { containerPort: 8000, protocol: ecs.Protocol.TCP },
+      ],
+      environment: {
+        OPENEMR_FHIR_URL: 'https://localhost:443/apis/default/fhir',
+        OPENEMR_TOKEN_URL: 'https://localhost:443/oauth2/default/token',
+        OPENEMR_PASSWORD: 'pass',
+        LANGCHAIN_TRACING_V2: 'true',
+        LANGCHAIN_PROJECT: 'OpenEMR',
+      },
+      secrets: {
+        OPENAI_API_KEY: ecs.Secret.fromSecretsManager(aiAgentSecret, 'OPENAI_API_KEY'),
+        LANGCHAIN_API_KEY: ecs.Secret.fromSecretsManager(aiAgentSecret, 'LANGCHAIN_API_KEY'),
+        OPENEMR_CLIENT_ID: ecs.Secret.fromSecretsManager(aiAgentSecret, 'OPENEMR_CLIENT_ID'),
+        OPENEMR_CLIENT_SECRET: ecs.Secret.fromSecretsManager(aiAgentSecret, 'OPENEMR_CLIENT_SECRET'),
+      },
     });
 
     // --- ECS Service ---
