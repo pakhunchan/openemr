@@ -266,6 +266,7 @@ def save_results(
     results: list[TestResult],
     filter_id: str | None,
     filter_category: str | None,
+    concurrency: int = 1,
 ) -> None:
     """Append one JSON line to evals/results/eval_log.jsonl summarizing this run."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -310,6 +311,7 @@ def save_results(
             "verifier": VERIFIER_MODEL,
         },
         "prompt_hashes": prompt_hashes,
+        "concurrency": concurrency,
         "filter": filter_id,
         "category_filter": filter_category,
         "by_category": by_category,
@@ -338,6 +340,60 @@ def save_results(
     print(f"\nResults saved to {log_path}")
 
 
+async def run_full_suite_parallel(args) -> list[TestResult]:
+    """Run each category as a separate subprocess (concurrency=1), all in parallel."""
+    cases = load_golden_data()
+    categories = sorted(set(c.category for c in cases))
+
+    base_cmd = [sys.executable, "-m", "evals.evaluator", "--_subprocess"]
+    if args.verbose:
+        base_cmd.append("--verbose")
+
+    procs: dict[str, asyncio.subprocess.Process] = {}
+    for cat in categories:
+        proc = await asyncio.create_subprocess_exec(
+            *base_cmd, "--category", cat,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(Path(__file__).resolve().parent.parent),
+        )
+        procs[cat] = proc
+
+    all_results: list[TestResult] = []
+    for cat, proc in procs.items():
+        stdout, stderr = await proc.communicate()
+
+        # Forward stderr (per-case PASS/FAIL progress) to show real-time-ish output
+        stderr_text = stderr.decode()
+        if stderr_text:
+            print(stderr_text, end="")
+
+        if proc.returncode not in (0, 1):
+            print(f"  ERROR: {cat} subprocess failed (rc={proc.returncode})")
+            if stderr_text:
+                print(stderr_text)
+            continue
+
+        # Parse JSON results from last line of stdout
+        stdout_text = stdout.decode().strip()
+        if not stdout_text:
+            print(f"  ERROR: {cat} subprocess produced no output")
+            continue
+        results_data = json.loads(stdout_text.split("\n")[-1])
+        for r in results_data:
+            case = TestCase(**r["test_case"])
+            all_results.append(TestResult(
+                test_case=case,
+                passed=r["passed"],
+                response=r.get("response", ""),
+                tools_called=r.get("tools_called", []),
+                failures=r.get("failures", []),
+                duration_seconds=r.get("duration_seconds", 0.0),
+            ))
+
+    return all_results
+
+
 async def main() -> None:
     # Load LANGCHAIN_API_KEY from repo-root .env.local (same path as app/auth.py)
     env_file = Path(__file__).resolve().parent.parent.parent / ".env.local"
@@ -356,21 +412,34 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description="Golden set evaluator")
     parser.add_argument("--filter", help="Run only a specific test case ID")
     parser.add_argument("--category", help="Run only a specific category")
-    parser.add_argument("--concurrency", "-c", type=int, default=5,
-                        help="Max concurrent test cases (default: 5)")
+    parser.add_argument("--concurrency", "-c", type=int, default=1,
+                        help="Max concurrent test cases (default: 1)")
     parser.add_argument("--verbose", "-v", action="store_true", help="Show response previews")
+    parser.add_argument("--_subprocess", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     # Suppress noisy logs from the agent
     logging.basicConfig(level=logging.WARNING)
 
+    # Full suite mode: run categories as parallel subprocesses
+    if not args.filter and not args.category and not args._subprocess:
+        cases = load_golden_data()
+        categories = sorted(set(c.category for c in cases))
+        print(f"Running {len(cases)} test cases across {len(categories)} categories (parallel subprocesses)...\n")
+        results = await run_full_suite_parallel(args)
+        print_summary(results)
+        save_results(results, None, None, concurrency=1)
+        sys.exit(0 if all(r.passed for r in results) else 1)
+
+    # Single-process mode: --filter, --category, or --_subprocess
     cases = load_golden_data(filter_id=args.filter, filter_category=args.category)
     if not cases:
-        print("No test cases match the filter.")
+        print("No test cases match the filter.", file=sys.stderr)
         sys.exit(1)
 
     concurrency = max(1, args.concurrency)
-    print(f"Running {len(cases)} golden set test cases (concurrency={concurrency})...\n")
+    if not args._subprocess:
+        print(f"Running {len(cases)} golden set test cases (concurrency={concurrency})...\n")
 
     semaphore = asyncio.Semaphore(concurrency)
     completed = 0
@@ -380,16 +449,42 @@ async def main() -> None:
         result = await run_test_case(case, verbose=args.verbose, semaphore=semaphore)
         completed += 1
         status = "PASS" if result.passed else "FAIL"
-        print(f"  [{completed}/{len(cases)}] [{status}] {case.id}: {case.query[:60]}")
+        # In subprocess mode, print progress to stderr so parent can forward it
+        out = sys.stderr if args._subprocess else sys.stdout
+        print(f"  [{completed}/{len(cases)}] [{status}] {case.id}: {case.query[:60]}", file=out)
         if not result.passed and not args.verbose:
             for failure in result.failures:
-                print(f"           {failure}")
+                print(f"           {failure}", file=out)
         return result
 
     results = await asyncio.gather(*(run_and_report(case) for case in cases))
 
+    if args._subprocess:
+        # Output results as JSON for parent process
+        output = [
+            {
+                "test_case": {
+                    "id": r.test_case.id,
+                    "category": r.test_case.category,
+                    "query": r.test_case.query,
+                    "patient_id": r.test_case.patient_id,
+                    "expected_tools": r.test_case.expected_tools,
+                    "must_contain": r.test_case.must_contain,
+                    "must_not_contain": r.test_case.must_not_contain,
+                },
+                "passed": r.passed,
+                "response": r.response,
+                "tools_called": r.tools_called,
+                "failures": r.failures,
+                "duration_seconds": r.duration_seconds,
+            }
+            for r in results
+        ]
+        print(json.dumps(output))
+        sys.exit(0 if all(r.passed for r in results) else 1)
+
     print_summary(list(results))
-    save_results(list(results), args.filter, args.category)
+    save_results(list(results), args.filter, args.category, concurrency)
 
     sys.exit(0 if all(r.passed for r in results) else 1)
 
