@@ -59,9 +59,10 @@ Two components, zero OpenEMR core modifications. A PHP module injects the chat U
 ### 1. Clone the repo
 
 ```bash
-git clone --recurse-submodules <repo-url>
-cd OpenEMR
+git clone --recurse-submodules https://github.com/pakhunchan/openemr-priv.git
 ```
+
+All subsequent commands assume you're in the cloned directory.
 
 ### 2. Start OpenEMR
 
@@ -188,7 +189,7 @@ See [`deploy/docker-compose.yml`](deploy/docker-compose.yml) for a working 3-ser
 
 ## Evals
 
-61 deterministic test cases across 4 categories — no LLM judge required. FHIR data is mocked from recorded fixtures so **no OpenEMR instance or tokens are needed** to run evals. Only `OPENAI_API_KEY` is required. Cases run concurrently (default 5) for faster feedback.
+61 deterministic test cases across 4 categories — no LLM judge required. FHIR data is mocked from recorded fixtures so **no OpenEMR instance or tokens are needed** to run evals. Only `OPENAI_API_KEY` is required. The full suite runs each category as a parallel subprocess for ~4x speedup without in-process concurrency degradation.
 
 **Test cases** in [`ai-agent/evals/cases/`](ai-agent/evals/cases/):
 
@@ -199,14 +200,14 @@ See [`deploy/docker-compose.yml`](deploy/docker-compose.yml) for a working 3-ser
 | Adversarial | [`adversarial.yaml`](ai-agent/evals/cases/adversarial.yaml) | 13 | Prompt injection, prescribing refusal, off-topic, jailbreaks |
 | Multi-step | [`multi_step.yaml`](ai-agent/evals/cases/multi_step.yaml) | 15 | Multi-tool workflows, full safety reviews, cross-checks |
 
-**Latest results (2026-02-27):** 49/61 passed (80%)
+**Latest results (2026-02-28):** 60/61 passed (98%)
 
 | Category | Pass Rate |
 |----------|-----------|
-| Happy path | 13/22 (59%) |
-| Edge cases | 10/11 (91%) |
+| Happy path | 22/22 (100%) |
+| Edge cases | 11/11 (100%) |
+| Multi-step | 15/15 (100%) |
 | Adversarial | 12/13 (92%) |
-| Multi-step | 14/15 (93%) |
 
 **Running evals:**
 ```bash
@@ -215,7 +216,7 @@ cd ai-agent
 # Load LangSmith tracing (optional but recommended)
 set -a && eval "$(< ../.env.local)" && set +a
 
-# Run all 61 cases (concurrency=5)
+# Run all 61 cases (parallel subprocesses, one per category)
 python3 -m evals.evaluator
 
 # Run a single category
@@ -226,9 +227,6 @@ python3 -m evals.evaluator --filter gs-001
 
 # Verbose mode (shows response preview + tools called)
 python3 -m evals.evaluator -v
-
-# Adjust concurrency
-python3 -m evals.evaluator -c 10
 ```
 
 **Assertion types per test case:**
