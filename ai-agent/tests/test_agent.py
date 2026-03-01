@@ -27,10 +27,10 @@ from app.agent import (
 
 
 class TestBuildTools:
-    def test_returns_seven_tools(self):
+    def test_returns_eight_tools(self):
         cb = CircuitBreaker()
         tools = build_tools("test-patient-uuid", cb, DataStore())
-        assert len(tools) == 7
+        assert len(tools) == 8
 
     def test_tool_names(self):
         cb = CircuitBreaker()
@@ -40,6 +40,7 @@ class TestBuildTools:
             "get_patient_medications",
             "get_patient_allergies",
             "get_patient_conditions",
+            "get_patient_clinical_notes",
             "get_drug_safety_info",
             "check_drug_allergy_conflicts",
             "check_drug_interactions",
