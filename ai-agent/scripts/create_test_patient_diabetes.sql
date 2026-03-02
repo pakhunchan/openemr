@@ -386,13 +386,34 @@ INSERT INTO forms (date, encounter, form_name, form_id, pid, formdir, authorized
   ('2026-02-25 10:00:00', @base_enc + 7, 'Clinical Notes', @base_form_id + 7, @new_pid, 'clinical_notes', 1, 'kpark',   'Default', @ophtho_id);
 
 -- ============================================================================
--- Section 8: Sequence Update
+-- Section 8: Fix form_id linkage
+-- ============================================================================
+-- Stock OpenEMR expects a self-referential pattern for clinical_notes:
+--   forms.form_id = forms.id = form_clinical_notes.form_id
+-- FHIR search() aliases forms.id AS form_id and JOINs on form_clinical_notes.form_id
+-- UI getClinicalNotesForPatientForm() queries WHERE form_clinical_notes.form_id = forms.form_id
+-- Both work when all three values are the same number (forms.id).
+-- Fix 1: form_clinical_notes.form_id = forms.id
+UPDATE form_clinical_notes fcn
+JOIN forms f
+  ON f.form_id = fcn.form_id
+  AND f.pid = fcn.pid
+  AND f.formdir = 'clinical_notes'
+SET fcn.form_id = f.id
+WHERE fcn.pid = @new_pid;
+
+-- Fix 2: forms.form_id = forms.id (self-referential)
+UPDATE forms SET form_id = id
+WHERE formdir = 'clinical_notes' AND pid = @new_pid;
+
+-- ============================================================================
+-- Section 9: Sequence Update
 -- ============================================================================
 
 UPDATE sequences SET id = @base_enc + 7 WHERE id < @base_enc + 7;
 
 -- ============================================================================
--- Section 9: Verification
+-- Section 10: Verification
 -- ============================================================================
 
 SELECT '--- Verification: Linda Test Ashton (Diabetes + Retinopathy) ---' AS '';
