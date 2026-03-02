@@ -133,8 +133,8 @@ $condResults = sqlStatement($condSql, [$pid]);
                                     <p class="chat-welcome__subtitle text-muted">Ask me about this patient's medications, conditions, or care plan.</p>
                                     <div class="chat-suggestions">
                                         <button class="chat-suggestion" type="button">List all active medications</button>
-                                        <button class="chat-suggestion" type="button">Summarize active conditions</button>
                                         <button class="chat-suggestion" type="button">Check for adverse medication interactions</button>
+                                        <button class="chat-suggestion" type="button">Summarize recent clinical notes</button>
                                     </div>
                                 </div>
                                 <div id="chat-messages"></div>
@@ -152,6 +152,7 @@ $condResults = sqlStatement($condSql, [$pid]);
                             </div>
                         </div>
                         <p class="chat-disclaimer"><i class="fas fa-exclamation-triangle"></i> AI can make mistakes. Always verify findings against the patient record.</p>
+                        <p class="chat-privacy"><i class="fas fa-shield-alt"></i> Privacy by design: no conversation data is persisted. Chat history clears when you leave this patient.</p>
                     </div>
 
                     <!-- Medications Pane -->
