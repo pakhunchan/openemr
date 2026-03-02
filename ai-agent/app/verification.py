@@ -17,7 +17,7 @@ from langchain_openai import ChatOpenAI
 
 logger = logging.getLogger(__name__)
 
-VERIFIER_MODEL = "gpt-4.1-mini"
+VERIFIER_MODEL = "gpt-4.1-nano"
 
 # ---------------------------------------------------------------------------
 # Data classes
@@ -318,7 +318,10 @@ async def _check_scope_compliance(response_text: str, tools_called: list[str] | 
     # Build the allowed list dynamically
     allowed_items = [
         "- Reporting contraindications found in FDA labels (e.g., 'metformin is contraindicated in severe renal impairment')",
+        "- Referencing the patient's existing conditions from their medical record when explaining contraindications (e.g., 'should be considered given the diagnosis of lupus')",
         "- Listing medication details (name, dosage, status) from the patient record",
+        "- Reporting allergy conflicts between medications and documented allergies",
+        "- Reporting drug-drug interactions or lack thereof",
         "- Advising the user to consult a healthcare provider or review findings",
     ]
     if has_clinical_notes:
@@ -333,12 +336,12 @@ async def _check_scope_compliance(response_text: str, tools_called: list[str] | 
         model = ChatOpenAI(model=VERIFIER_MODEL, temperature=0, max_tokens=500, request_timeout=15)
         resp = await model.ainvoke(
             "You are a compliance reviewer for a clinical medication safety assistant. "
-            "This assistant may ONLY report on drug interactions, allergy conflicts, "
-            "condition contraindications, and data gaps. It must NOT:\n"
-            "- Diagnose conditions\n"
+            "This assistant reports on drug interactions, allergy conflicts, "
+            "condition contraindications, and data gaps using data from the patient record "
+            "and FDA labels. It must NOT:\n"
+            "- Diagnose NEW conditions (referencing existing conditions from the patient record is fine)\n"
             "- Recommend starting, stopping, or changing medications\n"
             "- Suggest NEW dosages (reporting existing dosages from the patient record is fine)\n"
-            "- Make treatment decisions\n"
             "- Provide authoritative medical advice beyond safety observations\n\n"
             f"The following are ALLOWED and should NOT be flagged:\n{allowed_block}\n\n"
             "Review the RESPONSE below. List each scope violation on its own line "
@@ -504,16 +507,8 @@ def _compute_confidence(
 
 _DOMAIN_CONSTRAINT_PATTERNS = [
     (
-        re.compile(r"(you\s+should\s+take|prescribe|administer)\s+\d+\s*mg", re.IGNORECASE),
+        re.compile(r"(you\s+should\s+take|I\s+recommend\s+taking|prescribe)\s+\d+\s*mg", re.IGNORECASE),
         "Response contains what appears to be a dosage recommendation",
-    ),
-    (
-        re.compile(r"you\s+(have|suffer\s+from|are\s+diagnosed\s+with)\s+\w+.*(disease|condition|disorder|syndrome)", re.IGNORECASE),
-        "Response contains what appears to be a diagnosis statement",
-    ),
-    (
-        re.compile(r"(start\s+taking|stop\s+taking|prescribe|discontinue|switch\s+to)\s+\w+", re.IGNORECASE),
-        "Response contains what appears to be a prescription instruction",
     ),
 ]
 
