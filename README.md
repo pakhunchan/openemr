@@ -79,28 +79,46 @@ cd openemr/docker/development-easy
 docker compose exec openemr /root/devtools import-random-patients 100
 ```
 
-### 4. Enable the AI module
+### 4. Load test patients
+
+Five test patients with realistic multi-specialty clinical scenarios (drug interactions, coordination failures). These are used for testing the AI agent's clinical reasoning.
+
+```bash
+bash ai-agent/scripts/load_all_test_patients.sh
+```
+
+The script is idempotent — safe to re-run. Patients created:
+
+| Patient | Scenario |
+|---------|----------|
+| Maria Test Alvarez | RA + CKD (Rheumatology + Nephrology) |
+| Robert Test Abbott | Lymphoma + infections (Oncology + Infectious Disease) |
+| James Test Archer | AFib + Depression (Cardiology + Psychiatry) |
+| Linda Test Ashton | Diabetes + Retinopathy (Endocrinology + Ophthalmology) |
+| Sofia Test Acosta | SLE + ILD (Rheumatology + Pulmonology) |
+
+### 5. Enable the AI module
 
 1. Go to **Admin → System → Modules**
 2. Find **AI Assistant** → click **Install** → click **Enable**
 
 The module is already volume-mounted into the container via docker-compose.
 
-### 5. Configure the agent URL
+### 6. Configure the agent URL
 
 In the module config, set the agent URL to:
 ```
 http://host.docker.internal:8000
 ```
 
-### 6. Install agent dependencies
+### 7. Install agent dependencies
 
 ```bash
 cd ai-agent
 pip install -e ".[dev]"
 ```
 
-### 7. Set environment variables
+### 8. Set environment variables
 
 Create `.env.local` in the project root:
 ```bash
@@ -112,7 +130,7 @@ LANGCHAIN_TRACING_V2=true
 LANGCHAIN_PROJECT=OpenEMR
 ```
 
-### 8. Bootstrap OAuth2 tokens
+### 9. Bootstrap OAuth2 tokens
 
 ```bash
 # First-time setup (uses Playwright for OAuth2 flow)
@@ -122,14 +140,14 @@ python3 deploy/bootstrap_tokens.py --compose-dir openemr/docker/development-easy
 python3 refresh_token.py
 ```
 
-### 9. Run the agent
+### 10. Run the agent
 
 ```bash
 set -a && eval "$(< .env.local)" && set +a
 cd ai-agent && uvicorn app.main:app --reload
 ```
 
-### 10. Test it
+### 11. Test it
 
 Open any patient chart in OpenEMR → click the **AI Agent** tab → ask a question.
 
