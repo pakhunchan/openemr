@@ -167,7 +167,7 @@ async def run_test_case(case: TestCase, verbose: bool = False, semaphore: asynci
         mock_meds = AsyncMock(return_value=fixtures["medications"])
         mock_allergies = AsyncMock(return_value=fixtures["allergies"])
         mock_conditions = AsyncMock(return_value=fixtures["conditions"])
-        mock_notes = AsyncMock(return_value=fixtures["clinical_notes"])
+        mock_notes = AsyncMock(return_value=(fixtures["clinical_notes"], fixtures["clinical_notes"]))
 
         # Unique session ID per test to avoid conversation state leaking
         session_id = f"eval-{case.id}-{uuid.uuid4().hex[:8]}"
