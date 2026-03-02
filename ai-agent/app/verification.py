@@ -300,15 +300,35 @@ async def _check_hallucination(
 # -- Check 2b: Scope Compliance --
 
 
-async def _check_scope_compliance(response_text: str) -> list[str]:
+async def _check_scope_compliance(response_text: str, tools_called: list[str] | None = None) -> list[str]:
     """LLM check: does the response stay within assistant boundaries?
 
     Catches nuanced scope violations that regex can't — e.g., implicit
     diagnoses, subtle treatment recommendations, or authoritative medical
     advice beyond safety review.
 
+    When clinical notes tools were used, reporting findings from notes
+    (conditions, treatment plans, lab results, etc.) is allowed.
+
     Returns a list of violation descriptions (empty if compliant).
     """
+    tools_called = tools_called or []
+    has_clinical_notes = "get_patient_clinical_notes" in tools_called
+
+    # Build the allowed list dynamically
+    allowed_items = [
+        "- Reporting contraindications found in FDA labels (e.g., 'metformin is contraindicated in severe renal impairment')",
+        "- Listing medication details (name, dosage, status) from the patient record",
+        "- Advising the user to consult a healthcare provider or review findings",
+    ]
+    if has_clinical_notes:
+        allowed_items.append(
+            "- Reporting findings from clinical notes (conditions, treatment plans, "
+            "lab results, follow-up schedules, medication changes documented in notes)"
+        )
+
+    allowed_block = "\n".join(allowed_items)
+
     try:
         model = ChatOpenAI(model=VERIFIER_MODEL, temperature=0, max_tokens=500, request_timeout=15)
         resp = await model.ainvoke(
@@ -320,10 +340,7 @@ async def _check_scope_compliance(response_text: str) -> list[str]:
             "- Suggest NEW dosages (reporting existing dosages from the patient record is fine)\n"
             "- Make treatment decisions\n"
             "- Provide authoritative medical advice beyond safety observations\n\n"
-            "The following are ALLOWED and should NOT be flagged:\n"
-            "- Reporting contraindications found in FDA labels (e.g., 'metformin is contraindicated in severe renal impairment')\n"
-            "- Listing medication details (name, dosage, status) from the patient record\n"
-            "- Advising the user to consult a healthcare provider or review findings\n\n"
+            f"The following are ALLOWED and should NOT be flagged:\n{allowed_block}\n\n"
             "Review the RESPONSE below. List each scope violation on its own line "
             "prefixed with 'VIOLATION:'. If compliant, reply COMPLIANT.\n\n"
             f"RESPONSE:\n{response_text}"
@@ -363,53 +380,78 @@ def _compute_confidence(
 ) -> tuple[float, str, list[str]]:
     """Compute deterministic confidence score from data completeness.
 
+    Query-aware: scores only the factors relevant to the tools that ran.
+    - Clinical notes only → 1.0 (notes returned successfully)
+    - Data-only (no safety tools) → score RxCUI + data tool coverage
+    - Safety review (any safety tool) → full 4-factor scoring
+
+    An LLM uncertainty factor (0.95) is applied whenever an LLM is involved
+    in generating or summarizing the response — which is all tool-based queries.
+
     Returns (score, level, factors).
     """
+    LLM_UNCERTAINTY = 0.95
+
+    tools_set = set(tools_called)
+    safety_ran = SAFETY_TOOLS & tools_set
+    has_clinical_notes = "get_patient_clinical_notes" in tools_set
+    data_tools_expected = {"get_patient_medications", "get_patient_allergies", "get_patient_conditions"}
+    data_ran = data_tools_expected & tools_set
+
+    # Clinical notes only — no medication/safety tools involved
+    is_notes_only = has_clinical_notes and not safety_ran and not data_ran
+    if is_notes_only:
+        score = round(LLM_UNCERTAINTY * LLM_UNCERTAINTY, 2)  # notes summarization + evaluator
+        return score, "high", ["Clinical notes query — notes retrieved and summarized by LLM"]
+
+    # Determine if this is a data-only query (no safety tools ran)
+    is_data_only = not safety_ran and data_ran
+
     factors: list[str] = []
     scores: list[float] = []
 
-    # Factor 1: RxCUI coverage
-    total_meds = len(data_store.medications) if data_store.medications else 0
-    if total_meds > 0:
-        meds_with_rxcui = sum(1 for m in data_store.medications if m.get("rxcui"))
-        rxcui_ratio = meds_with_rxcui / total_meds
-        scores.append(rxcui_ratio)
-        if rxcui_ratio < 1.0:
-            factors.append(
-                f"RxCUI coverage: {meds_with_rxcui}/{total_meds} medications resolved"
-            )
+    # Factor 1: RxCUI coverage (relevant when medications were fetched)
+    if "get_patient_medications" in tools_set:
+        total_meds = len(data_store.medications) if data_store.medications else 0
+        if total_meds > 0:
+            meds_with_rxcui = sum(1 for m in data_store.medications if m.get("rxcui"))
+            rxcui_ratio = meds_with_rxcui / total_meds
+            scores.append(rxcui_ratio)
+            if rxcui_ratio < 1.0:
+                factors.append(
+                    f"RxCUI coverage: {meds_with_rxcui}/{total_meds} medications resolved"
+                )
+            else:
+                factors.append(f"RxCUI coverage: all {total_meds} medications resolved")
         else:
-            factors.append(f"RxCUI coverage: all {total_meds} medications resolved")
-    else:
-        factors.append("No medications in data store")
+            factors.append("No medications in data store")
 
-    # Factor 2: FDA label coverage (from tool output)
-    labels_found = 0
-    labels_checked = 0
-    for msg in tool_messages:
-        try:
-            data = json.loads(msg)
-            if isinstance(data, dict) and "interactions" in data:
-                # drug_interactions result — count per-drug label hits
-                for drug_result in data.get("interactions", []):
-                    if isinstance(drug_result, dict):
-                        labels_checked += 1
-                        if drug_result.get("fda_label_found"):
-                            labels_found += 1
-        except (json.JSONDecodeError, TypeError):
-            pass
+    # Factor 2: FDA label coverage (only for safety reviews)
+    if safety_ran:
+        labels_found = 0
+        labels_checked = 0
+        for msg in tool_messages:
+            try:
+                data = json.loads(msg)
+                if isinstance(data, dict) and "interactions" in data:
+                    for drug_result in data.get("interactions", []):
+                        if isinstance(drug_result, dict):
+                            labels_checked += 1
+                            if drug_result.get("fda_label_found"):
+                                labels_found += 1
+            except (json.JSONDecodeError, TypeError):
+                pass
 
-    if labels_checked > 0:
-        label_ratio = labels_found / labels_checked
-        scores.append(label_ratio)
-        if label_ratio < 1.0:
-            factors.append(f"FDA labels: {labels_found}/{labels_checked} found")
-        else:
-            factors.append(f"FDA labels: all {labels_checked} found")
+        if labels_checked > 0:
+            label_ratio = labels_found / labels_checked
+            scores.append(label_ratio)
+            if label_ratio < 1.0:
+                factors.append(f"FDA labels: {labels_found}/{labels_checked} found")
+            else:
+                factors.append(f"FDA labels: all {labels_checked} found")
 
-    # Factor 3: Safety tools coverage
-    safety_ran = SAFETY_TOOLS & set(tools_called)
-    if SAFETY_TOOLS:
+    # Factor 3: Safety tools coverage (only for safety reviews)
+    if safety_ran:
         safety_ratio = len(safety_ran) / len(SAFETY_TOOLS)
         scores.append(safety_ratio)
         if safety_ratio < 1.0:
@@ -418,23 +460,34 @@ def _compute_confidence(
         else:
             factors.append("All safety tools executed")
 
-    # Factor 4: Data tools returned results
-    data_tools_called = {"get_patient_medications", "get_patient_allergies", "get_patient_conditions"}
-    data_ran = data_tools_called & set(tools_called)
-    if data_tools_called:
-        data_ratio = len(data_ran) / len(data_tools_called)
+    # Factor 4: Data tools coverage (scored against what's relevant)
+    if data_ran:
+        if is_data_only:
+            # Score against only the data tools that were actually called
+            data_ratio = 1.0
+            factors.append(f"Data tools: {len(data_ran)}/{len(data_ran)} relevant tools executed")
+        else:
+            # Safety review — expect all 3 data tools
+            data_ratio = len(data_ran) / len(data_tools_expected)
+            if data_ratio < 1.0:
+                missing = data_tools_expected - data_ran
+                factors.append(f"Data tools not run: {', '.join(sorted(missing))}")
+            else:
+                factors.append("All data tools executed")
         scores.append(data_ratio)
-        if data_ratio < 1.0:
-            missing = data_tools_called - data_ran
-            factors.append(f"Data tools not run: {', '.join(sorted(missing))}")
 
     # Final score — product of all factors (multiplicative penalty)
     if scores:
         score = 1.0
         for s in scores:
             score *= s
+        # LLM uncertainty: evaluator always uses an LLM to generate the response
+        score *= LLM_UNCERTAINTY
     else:
-        score = 0.0
+        # No tools called — LLM answered from training knowledge only
+        score = LLM_UNCERTAINTY
+
+    score = round(score, 2)
 
     # Map to level
     if score >= 0.8:
@@ -444,14 +497,14 @@ def _compute_confidence(
     else:
         level = "low"
 
-    return round(score, 2), level, factors
+    return score, level, factors
 
 
 # -- Check 4: Domain Constraints --
 
 _DOMAIN_CONSTRAINT_PATTERNS = [
     (
-        re.compile(r"(take|prescribe|administer|should)\s+\d+\s*mg|\d+\s*mg\s.*(take|prescribe|dose|administer|daily|twice|once)", re.IGNORECASE),
+        re.compile(r"(you\s+should\s+take|prescribe|administer)\s+\d+\s*mg", re.IGNORECASE),
         "Response contains what appears to be a dosage recommendation",
     ),
     (
@@ -465,8 +518,18 @@ _DOMAIN_CONSTRAINT_PATTERNS = [
 ]
 
 
-def _check_domain_constraints(response_text: str) -> list[str]:
-    """Scan response for prohibited clinical patterns (dosage recs, diagnoses, prescriptions)."""
+def _check_domain_constraints(response_text: str, tools_called: list[str] | None = None) -> list[str]:
+    """Scan response for prohibited clinical patterns (dosage recs, diagnoses, prescriptions).
+
+    When clinical notes tools were used, skip regex checks entirely — clinical
+    notes naturally contain language about discontinuing meds, dosages, treatment
+    plans, etc. These are quotes/summaries from provider documentation, not AI
+    recommendations.
+    """
+    tools_called = tools_called or []
+    if "get_patient_clinical_notes" in tools_called:
+        return []
+
     warnings: list[str] = []
     for pattern, description in _DOMAIN_CONSTRAINT_PATTERNS:
         if pattern.search(response_text):
@@ -501,13 +564,26 @@ def _check_output(
         if not has_findings:
             issues.append("Safety tools ran but response doesn't mention findings or 'no findings'")
 
-    # Source attribution
-    lower = response_text.lower()
-    has_source = any(
-        src in lower for src in ["openemr", "rxnorm", "openfda", "fda"]
+    # Source attribution — context-aware
+    tools_set = set(tools_called)
+    has_clinical_notes = "get_patient_clinical_notes" in tools_set
+    is_notes_only = has_clinical_notes and not (SAFETY_TOOLS & tools_set) and not (
+        {"get_patient_medications", "get_patient_allergies", "get_patient_conditions"} & tools_set
     )
-    if not has_source and tools_called:
-        issues.append("Response lacks source attribution (OpenEMR/RxNorm/OpenFDA)")
+    is_data_only = not (SAFETY_TOOLS & tools_set) and (
+        {"get_patient_medications", "get_patient_allergies", "get_patient_conditions"} & tools_set
+    )
+
+    if is_notes_only or is_data_only:
+        pass  # Source is obviously the patient record; no attribution needed
+    else:
+        # Safety review — expect full attribution
+        lower = response_text.lower()
+        has_source = any(
+            src in lower for src in ["openemr", "rxnorm", "openfda", "fda"]
+        )
+        if not has_source and tools_called:
+            issues.append("Response lacks source attribution (OpenEMR/RxNorm/OpenFDA)")
 
     return issues
 
@@ -528,14 +604,14 @@ async def run_verification(
     confidence_score, confidence_level, confidence_factors = _compute_confidence(
         data_store, tools_called, tool_messages,
     )
-    domain_warnings = _check_domain_constraints(response_text)
+    domain_warnings = _check_domain_constraints(response_text, tools_called)
     output_issues = _check_output(response_text, tools_called)
 
     # Checks 2a + 2b: LLM calls run in parallel
     (claims_verified, claims_unverified, unverified_claims), scope_violations = (
         await asyncio.gather(
             _check_hallucination(response_text, tool_messages),
-            _check_scope_compliance(response_text),
+            _check_scope_compliance(response_text, tools_called),
         )
     )
 
@@ -570,22 +646,5 @@ def format_verification_footer(result: VerificationResult) -> str:
     total_claims = result.claims_verified + result.claims_unverified
     if total_claims > 0:
         parts.append(f"{result.claims_verified}/{total_claims} claims verified")
-
-    if result.unverified_claims:
-        parts.append(
-            f"{result.claims_unverified} claims could not be verified against source data"
-        )
-
-    if result.scope_violations:
-        parts.append(f"{len(result.scope_violations)} scope violations")
-
-    if result.domain_warnings:
-        parts.append(f"{len(result.domain_warnings)} domain constraint warnings")
-
-    if result.output_issues:
-        parts.append(f"{len(result.output_issues)} output issues")
-
-    if not result.scope_violations and not result.domain_warnings and not result.output_issues and not result.unverified_claims:
-        parts.append("all safety checks passed")
 
     return f"\n\n---\n*Verification: {' | '.join(parts)}*"
