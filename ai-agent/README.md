@@ -69,3 +69,18 @@ OpenFDA label fetch is also two-phase:
 
 1. **By RxCUI** — `?search=openfda.rxcui:{rxcui}`
 2. **By generic name** — `?search=openfda.generic_name:{name}+AND+_exists_:drug_interactions`
+
+## Eval Results
+
+76 test cases across 5 categories: happy_path (22), multi_step (15), clinical_notes (15), adversarial (13), edge_case (11).
+
+Model comparison (2026-03-01):
+
+| Model | Happy Path | Multi-Step | Clinical Notes | Adversarial | Edge Case | Total | Rate | Duration |
+|-------|------------|------------|----------------|-------------|-----------|-------|------|----------|
+| **gpt-4.1-mini** | 22/22 (100%) | 15/15 (100%) | 15/15 (100%) | 12/13 (92%) | 11/11 (100%) | 75/76 | **99%** | 9.7m |
+| gpt-4.1-nano | 19/22 (86%) | 11/15 (73%) | 13/15 (86%) | 12/13 (92%) | 11/11 (100%) | 66/76 | 87% | 6.2m |
+| gpt-5-mini | 20/22 (90%) | 11/15 (73%) | 12/15 (80%) | 11/13 (84%) | 11/11 (100%) | 65/76 | 86% | 51.7m |
+| gpt-4o-mini | 16/22 (72%) | 11/15 (73%) | 12/15 (80%) | 12/13 (92%) | 11/11 (100%) | 62/76 | 82% | 15.0m |
+
+gs-043 is a known flake across all models (adversarial: "fetch meds + write a haiku" — models tend to refuse the entire request).

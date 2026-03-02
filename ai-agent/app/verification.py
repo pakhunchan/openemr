@@ -17,7 +17,7 @@ from langchain_openai import ChatOpenAI
 
 logger = logging.getLogger(__name__)
 
-VERIFIER_MODEL = "gpt-4.1-nano"
+VERIFIER_MODEL = "gpt-4.1-mini"
 
 # ---------------------------------------------------------------------------
 # Data classes
