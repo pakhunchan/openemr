@@ -1,0 +1,22 @@
+services:
+  ai-agent:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      OPENEMR_ENV_FILE: /data/.env.local
+      USE_MOCK_DATA: "false"
+    volumes:
+      - agent-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'python', '-c', 'import urllib.request; urllib.request.urlopen("http://localhost:8000/api/health")']
+      start_period: 30s
+      start_interval: 5s
+      interval: 1m
+      timeout: 5s
+      retries: 3
+
+volumes:
+  agent-data: {}
