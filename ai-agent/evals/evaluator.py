@@ -1,6 +1,6 @@
 """Golden set evaluator — runs test cases against the agent with mocked FHIR data.
 
-Mocks the 3 patient data tool functions to return fixture data instead of
+Mocks the 4 patient data tool functions to return fixture data instead of
 calling OpenEMR. Drug safety tools (RxNorm/OpenFDA) hit the real public APIs.
 
 Usage:
@@ -61,7 +61,7 @@ class TestResult:
     duration_seconds: float = 0.0
 
 
-def load_fixtures(patient_id: str) -> dict[str, list[dict]]:
+def load_fixtures(patient_id: str) -> dict:
     """Load fixture JSON files for a patient."""
     patient_dir = FIXTURES_DIR / patient_id
     fixtures = {}
@@ -71,6 +71,9 @@ def load_fixtures(patient_id: str) -> dict[str, list[dict]]:
             fixtures[resource] = json.loads(path.read_text())
         else:
             fixtures[resource] = []
+
+    notes_path = patient_dir / "clinical_notes.txt"
+    fixtures["clinical_notes"] = notes_path.read_text() if notes_path.exists() else "No clinical notes found for this patient."
     return fixtures
 
 
@@ -164,6 +167,7 @@ async def run_test_case(case: TestCase, verbose: bool = False, semaphore: asynci
         mock_meds = AsyncMock(return_value=fixtures["medications"])
         mock_allergies = AsyncMock(return_value=fixtures["allergies"])
         mock_conditions = AsyncMock(return_value=fixtures["conditions"])
+        mock_notes = AsyncMock(return_value=fixtures["clinical_notes"])
 
         # Unique session ID per test to avoid conversation state leaking
         session_id = f"eval-{case.id}-{uuid.uuid4().hex[:8]}"
@@ -173,6 +177,7 @@ async def run_test_case(case: TestCase, verbose: bool = False, semaphore: asynci
                 patch("app.agent.get_patient_medications", mock_meds),
                 patch("app.agent.get_patient_allergies", mock_allergies),
                 patch("app.agent.get_patient_conditions", mock_conditions),
+                patch("app.agent.get_patient_clinical_notes", mock_notes),
             ):
                 result = await asyncio.wait_for(
                     run_agent(
