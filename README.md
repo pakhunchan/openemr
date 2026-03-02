@@ -12,6 +12,8 @@ AI-powered clinical intelligence that adds an assistant tab to OpenEMR patient c
 
 Two components, zero OpenEMR core modifications. A PHP module injects the chat UI into patient pages and proxies requests to a standalone Python agent. The agent retrieves clinical data through OpenEMR's FHIR API, then cross-references drug safety databases before responding.
 
+**Live demo:** [openemr.pakhunchan.com](https://openemr.pakhunchan.com) — contact PakHun.Chan@gmail.com for login credentials
+
 ## Prerequisites
 
 - **OpenEMR 7.0.4+** with the FHIR API enabled
