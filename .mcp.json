@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "playwright": {
-      "command": "npx",
-      "args": ["@playwright/mcp@latest", "--headed"]
+      "command": "/Users/jackie/.nvm/versions/node/v25.2.1/bin/node",
+      "args": ["/Users/jackie/.nvm/versions/node/v25.2.1/lib/node_modules/@playwright/mcp/cli.js"]
     }
   }
 }
