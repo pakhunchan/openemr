@@ -12,6 +12,8 @@ from langsmith import traceable
 
 from app.auth import token_manager
 
+AI_MODEL = os.environ.get("AI_MODEL", "gpt-4.1-mini")
+
 # TEMPORARY: Mock data for production MVP. Remove once AI agent
 # is integrated into OpenEMR UI (users auth via their own tokens).
 from app.tools.mock_data import MOCK_PATIENTS
@@ -322,7 +324,7 @@ async def get_patient_clinical_notes(patient_id: str) -> str:
     from datetime import date
 
     today = date.today().isoformat()
-    llm = ChatOpenAI(model="gpt-4.1-mini", request_timeout=60)
+    llm = ChatOpenAI(model=AI_MODEL, request_timeout=60)
     synthesis_prompt = (
         "You are a clinical summarizer. Given the following clinical notes for a patient, "
         f"produce a concise summary. Today's date is {today}.\n\n"

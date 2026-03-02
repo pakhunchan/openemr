@@ -27,14 +27,12 @@ import httpx
 import yaml
 
 from app.agent import (
-    EVALUATOR_MODEL,
+    AI_MODEL,
     EVALUATOR_PROMPT,
-    PLANNER_MODEL,
     PLANNER_PROMPT,
     AgentResult,
     run_agent,
 )
-from app.verification import VERIFIER_MODEL
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 CASES_DIR = Path(__file__).parent / "cases"
@@ -311,9 +309,7 @@ def save_results(
         "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
         "git_commit": git_commit,
         "models": {
-            "planner": PLANNER_MODEL,
-            "evaluator": EVALUATOR_MODEL,
-            "verifier": VERIFIER_MODEL,
+            "ai_model": AI_MODEL,
         },
         "prompt_hashes": prompt_hashes,
         "concurrency": concurrency,

@@ -181,6 +181,12 @@ docker build -t oe-ai-agent ai-agent/
 | `OPENEMR_ENV_FILE` | Path to `.env.local` inside the container (e.g. `/data/.env.local`) |
 | `USE_MOCK_DATA` | Set to `false` for production |
 
+**Optional:**
+
+| Variable | Description |
+|----------|-------------|
+| `AI_MODEL` | LLM model for all agent nodes (default: `gpt-4.1-mini`) |
+
 **Optional (LangSmith tracing):**
 
 | Variable | Description |
@@ -191,11 +197,18 @@ docker build -t oe-ai-agent ai-agent/
 
 ### 4. Bootstrap tokens
 
+The agent needs OAuth2 credentials stored at the path specified by `OPENEMR_ENV_FILE`
+(default: `/data/.env.local` inside the container, on the `agentdata` volume).
+
 ```bash
-python3 deploy/bootstrap_tokens.py
+# Generate credentials (writes to local .env.local)
+python3 deploy/bootstrap_tokens.py --base-url https://your-openemr-host
+
+# Copy into the running agent container's volume
+docker compose cp .env.local ai-agent:/data/.env.local
 ```
 
-The agent auto-refreshes tokens at runtime.
+The agent auto-refreshes access tokens at runtime using the stored refresh token.
 
 ### 5. Configure the module
 

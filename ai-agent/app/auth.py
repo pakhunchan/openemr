@@ -88,10 +88,10 @@ class TokenManager:
                         "scope": self._env.get(
                             "OPENEMR_SCOPES",
                             "openid api:fhir user/AllergyIntolerance.read "
-                            "user/Condition.read user/Encounter.read "
-                            "user/Immunization.read user/MedicationRequest.read "
-                            "user/Observation.read user/Patient.read "
-                            "user/Procedure.read",
+                            "user/Condition.read user/DocumentReference.read "
+                            "user/Encounter.read user/Immunization.read "
+                            "user/MedicationRequest.read user/Observation.read "
+                            "user/Patient.read user/Procedure.read",
                         ),
                     },
                 )

@@ -58,12 +58,19 @@ services:
       OPENEMR_FHIR_URL: https://openemr:443/apis/default/fhir
       OPENEMR_TOKEN_URL: https://openemr:443/oauth2/default/token
       OPENEMR_ENV_FILE: /data/.env.local
-      # TEMPORARY: Use hardcoded patient data until OpenEMR UI integration
-      USE_MOCK_DATA: "${USE_MOCK_DATA:-true}"
+      AI_MODEL: ${AI_MODEL:-gpt-4.1-mini}
+      USE_MOCK_DATA: "false"
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      LANGCHAIN_TRACING_V2: "true"
+      LANGCHAIN_TRACING_V2: ${LANGCHAIN_TRACING_V2:-false}
       LANGCHAIN_API_KEY: ${LANGCHAIN_API_KEY}
       LANGCHAIN_PROJECT: OpenEMR
+    healthcheck:
+      test: ['CMD', 'python', '-c', 'import urllib.request; urllib.request.urlopen("http://localhost:8000/api/health")']
+      start_period: 30s
+      start_interval: 5s
+      interval: 1m
+      timeout: 5s
+      retries: 3
     volumes:
       - agentdata:/data
     depends_on:

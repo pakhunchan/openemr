@@ -3,6 +3,7 @@
 import inspect
 import json
 import logging
+import os
 from dataclasses import asdict, dataclass, field
 from hashlib import md5
 
@@ -134,8 +135,7 @@ Rules:
 - Be direct — lead with findings, not generic warnings.
 """
 
-PLANNER_MODEL = "gpt-4.1-mini"
-EVALUATOR_MODEL = "gpt-4.1-mini"
+AI_MODEL = os.environ.get("AI_MODEL", "gpt-4.1-mini")
 MAX_TOOL_ROUNDS = 6
 RECURSION_LIMIT = 25  # LangGraph safety net
 
@@ -432,8 +432,8 @@ def create_agent(patient_id: str, circuit_breaker: CircuitBreaker, data_store: D
       verifier    — validates evaluator output (hallucination/confidence/constraints)
     """
     tools = build_tools(patient_id, circuit_breaker, data_store)
-    planner_model = ChatOpenAI(model=PLANNER_MODEL, request_timeout=30).bind_tools(tools)
-    evaluator_model = ChatOpenAI(model=EVALUATOR_MODEL, request_timeout=30)
+    planner_model = ChatOpenAI(model=AI_MODEL, request_timeout=30).bind_tools(tools)
+    evaluator_model = ChatOpenAI(model=AI_MODEL, request_timeout=30)
 
     async def input_guard(state):
         # Extract the last human message
