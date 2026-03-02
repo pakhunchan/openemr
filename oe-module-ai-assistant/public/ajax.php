@@ -26,6 +26,43 @@ $action = $_POST['action'] ?? '';
 $pid = $_SESSION['pid'] ?? '';
 $agentUrl = $GLOBALS['oe_ai_agent_url'] ?? 'http://host.docker.internal:8000';
 
+if ($action === 'chat_stream') {
+    // Get patient UUID from PID
+    $patientRow = sqlQuery("SELECT uuid FROM patient_data WHERE pid = ?", [$pid]);
+    $patientUuid = $patientRow['uuid'] ?? '';
+    $patientUuidStr = $patientUuid ? UuidRegistry::uuidToString($patientUuid) : '';
+    $message = $_POST['message'] ?? '';
+
+    header('Content-Type: text/event-stream');
+    header('Cache-Control: no-cache');
+    header('X-Accel-Buffering: no');
+    while (ob_get_level()) {
+        ob_end_flush();
+    }
+
+    $ch = curl_init($agentUrl . '/api/chat/stream');
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode([
+            'patient_id' => $patientUuidStr,
+            'message' => $message,
+            'session_id' => session_id(),
+        ]),
+        CURLOPT_WRITEFUNCTION => function ($ch, $data) {
+            echo $data;
+            flush();
+            return strlen($data);
+        },
+        CURLOPT_TIMEOUT => 55,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_SSL_VERIFYPEER => false,
+    ]);
+    curl_exec($ch);
+    curl_close($ch);
+    exit;
+}
+
 if ($action === 'chat') {
     $message = $_POST['message'] ?? '';
 

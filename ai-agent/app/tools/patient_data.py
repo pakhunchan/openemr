@@ -263,7 +263,7 @@ async def get_patient_clinical_notes(patient_id: str) -> str:
     status and trends.
     """
     if _USE_MOCK:
-        return "No clinical notes found for this patient."
+        return "No clinical notes found for this patient.", ""
 
     headers = await token_manager.get_headers()
     one_year_ago = (datetime.now() - timedelta(days=365)).strftime("%Y-%m-%d")
@@ -308,7 +308,7 @@ async def get_patient_clinical_notes(patient_id: str) -> str:
             notes.append((date, text))
 
     if not notes:
-        return "No clinical notes found for this patient."
+        return "No clinical notes found for this patient.", ""
 
     # Sort by date (newest first) and concatenate
     notes.sort(key=lambda x: x[0], reverse=True)
@@ -339,4 +339,4 @@ async def get_patient_clinical_notes(patient_id: str) -> str:
         f"{combined}"
     )
     response = await llm.ainvoke(synthesis_prompt)
-    return response.content
+    return response.content, combined

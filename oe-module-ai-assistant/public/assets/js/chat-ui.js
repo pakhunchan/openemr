@@ -1,6 +1,58 @@
 (function () {
     'use strict';
 
+    var StatusManager = {
+        currentStatus: null,
+        lastChangeTime: 0,
+        pendingStatus: null,
+        minDuration: 700,
+        timer: null,
+        element: null,
+
+        show: function (el) {
+            this.element = el;
+            this.currentStatus = null;
+            this.lastChangeTime = 0;
+            this.pendingStatus = null;
+        },
+
+        update: function (status) {
+            if (status === this.currentStatus) return;
+            var now = Date.now();
+            var elapsed = now - this.lastChangeTime;
+            if (elapsed >= this.minDuration || !this.currentStatus) {
+                this._apply(status);
+            } else {
+                this.pendingStatus = status;
+                if (!this.timer) {
+                    var self = this;
+                    this.timer = setTimeout(function () {
+                        self.timer = null;
+                        if (self.pendingStatus) {
+                            self._apply(self.pendingStatus);
+                            self.pendingStatus = null;
+                        }
+                    }, self.minDuration - elapsed);
+                }
+            }
+        },
+
+        _apply: function (status) {
+            this.currentStatus = status;
+            this.lastChangeTime = Date.now();
+            if (this.element) {
+                this.element.textContent = status;
+            }
+        },
+
+        clear: function () {
+            if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+            this.currentStatus = null;
+            this.pendingStatus = null;
+            this.element = null;
+        }
+    };
+
     var ChatUI = {
         elements: {},
         messageTimestamps: [],
@@ -147,28 +199,81 @@
                 top.restoreSession();
             }
 
-            // Send request
+            // Send streaming request
             var formData = new FormData();
-            formData.append('action', 'chat');
+            formData.append('action', 'chat_stream');
             formData.append('message', message);
             formData.append('csrf_token_form', this.elements.csrf.value);
 
             var self = this;
             fetch(this.ajaxUrl, { method: 'POST', body: formData })
-                .then(function (r) { return r.json(); })
-                .then(function (data) {
-                    self.removeTypingIndicator();
-                    if (data.success) {
-                        self.appendMessage('assistant', data.response, data.run_id);
-                    } else {
-                        self.appendMessage('error', data.error || 'Unknown error');
+                .then(function (response) {
+                    var reader = response.body.getReader();
+                    var decoder = new TextDecoder();
+                    var buffer = '';
+
+                    function processChunk(result) {
+                        if (result.done) {
+                            // Stream ended without a done event — handle gracefully
+                            self.removeTypingIndicator();
+                            StatusManager.clear();
+                            self.elements.sendBtn.disabled = false;
+                            self.setSendButtonLoading(false);
+                            self.toggleSendButton();
+                            self.elements.input.focus();
+                            return;
+                        }
+
+                        buffer += decoder.decode(result.value, { stream: true });
+
+                        // Parse SSE events from buffer
+                        var lines = buffer.split('\n');
+                        buffer = '';
+                        var eventType = null;
+
+                        for (var i = 0; i < lines.length; i++) {
+                            var line = lines[i];
+
+                            // Incomplete line at end — put back in buffer
+                            if (i === lines.length - 1 && line !== '') {
+                                buffer = line;
+                                continue;
+                            }
+
+                            if (line.indexOf('event: ') === 0) {
+                                eventType = line.substring(7).trim();
+                            } else if (line.indexOf('data: ') === 0) {
+                                var dataStr = line.substring(6);
+                                try {
+                                    var data = JSON.parse(dataStr);
+                                    if (data.type === 'status') {
+                                        StatusManager.update(data.status);
+                                    } else if (data.type === 'done') {
+                                        StatusManager.clear();
+                                        self.removeTypingIndicator();
+                                        self.appendMessage('assistant', data.response, data.run_id);
+                                        self.elements.sendBtn.disabled = false;
+                                        self.setSendButtonLoading(false);
+                                        self.toggleSendButton();
+                                        self.elements.input.focus();
+                                        return; // Stop reading
+                                    }
+                                } catch (e) {
+                                    // Ignore parse errors on partial data
+                                }
+                                eventType = null;
+                            }
+                        }
+
+                        return reader.read().then(processChunk);
                     }
+
+                    return reader.read().then(processChunk);
                 })
                 .catch(function (err) {
+                    StatusManager.clear();
                     self.removeTypingIndicator();
                     self.appendMessage('error', 'Network error: ' + err.message);
-                })
-                .finally(function () {
                     self.elements.sendBtn.disabled = false;
                     self.setSendButtonLoading(false);
                     self.toggleSendButton();
@@ -195,8 +300,11 @@
                     '<span class="chat-typing__dot"></span>' +
                     '<span class="chat-typing__dot"></span>' +
                     '<span class="chat-typing__dot"></span>' +
+                    '<span class="chat-typing__status"></span>' +
                 '</div>';
             this.elements.messagesContainer.appendChild(typing);
+            var statusEl = typing.querySelector('.chat-typing__status');
+            StatusManager.show(statusEl);
             this.scrollToBottom();
         },
 

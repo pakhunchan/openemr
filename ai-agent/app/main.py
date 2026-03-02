@@ -1,15 +1,16 @@
 import asyncio
+import json
 import logging
 import os
 
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 import httpx
 
-from app.agent import get_history, run_agent
+from app.agent import get_history, run_agent, run_agent_stream
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,34 @@ async def chat(req: ChatRequest):
         run_id=run_id,
         verification=verification,
     )
+
+
+@app.post("/api/chat/stream")
+async def chat_stream(req: ChatRequest):
+    async def event_generator():
+        try:
+            async with asyncio.timeout(50):
+                async for event in run_agent_stream(req.patient_id, req.message, req.session_id):
+                    yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
+        except TimeoutError:
+            error_event = {
+                "type": "done",
+                "response": "Analysis timed out after 45 seconds. Please try a more specific question.",
+                "run_id": None,
+                "verification": {},
+            }
+            yield f"event: done\ndata: {json.dumps(error_event)}\n\n"
+        except Exception:
+            logger.exception("Agent stream error")
+            error_event = {
+                "type": "done",
+                "response": "An error occurred while processing your request.",
+                "run_id": None,
+                "verification": {},
+            }
+            yield f"event: done\ndata: {json.dumps(error_event)}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
 @app.post("/api/feedback")

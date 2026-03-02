@@ -388,6 +388,13 @@
     animation-delay: 0.4s;
 }
 
+.chat-typing__status {
+    margin-left: 8px;
+    font-size: 13px;
+    color: #6c757d;
+    transition: opacity 0.2s ease;
+}
+
 /* ---------- Scroll to Bottom ---------- */
 .scroll-to-bottom {
     position: absolute;
@@ -586,8 +593,10 @@
     margin: 10px 0 4px;
 }
 
-/* Verification footer — smaller and subdued */
-.chat-msg--assistant .chat-msg__bubble hr ~ * {
+/* Verification footer — smaller and subdued.
+   Only target content after the LAST <hr> (verification separator),
+   not <hr> elements that appear mid-content (e.g. clinical notes). */
+.chat-msg--assistant .chat-msg__bubble hr:last-of-type ~ * {
     font-size: 75%;
     opacity: 0.5;
     margin-bottom: 2px;

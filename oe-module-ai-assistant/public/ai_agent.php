@@ -49,7 +49,7 @@ $condResults = sqlStatement($condSql, [$pid]);
 <head>
     <?php Header::setupHeader(); ?>
     <title><?php echo xlt('AI Agent'); ?></title>
-    <link rel="stylesheet" href="<?php echo attr($modulePath); ?>/public/assets/css/chat-ui.css?v=8" />
+    <link rel="stylesheet" href="<?php echo attr($modulePath); ?>/public/assets/css/chat-ui.css?v=10" />
     <?php
     $arrOeUiSettings = [
         'heading_title' => xl('AI Agent'),
@@ -280,7 +280,7 @@ $condResults = sqlStatement($condSql, [$pid]);
     <input type="hidden" id="ai-patient-pid" value="<?php echo attr($pid); ?>" />
     <input type="hidden" id="ai-webroot" value="<?php echo attr($webroot); ?>" />
 
-    <script src="<?php echo attr($modulePath); ?>/public/assets/js/chat-ui.js?v=6"></script>
+    <script src="<?php echo attr($modulePath); ?>/public/assets/js/chat-ui.js?v=7"></script>
     <script>
         (function () {
             function initResizable(table) {

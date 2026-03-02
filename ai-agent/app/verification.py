@@ -602,10 +602,21 @@ async def run_verification(
     domain_warnings = _check_domain_constraints(response_text, tools_called)
     output_issues = _check_output(response_text, tools_called)
 
+    # For notes-only queries, the evaluator passes the LLM summary through
+    # verbatim, so the tool_messages and response are the same text. Use the
+    # raw clinical notes (pre-summarization) as evidence instead so the
+    # hallucination checker has real source material to verify against.
+    hallucination_evidence = tool_messages
+    if (
+        tools_called == ["get_patient_clinical_notes"]
+        and getattr(data_store, "clinical_notes_raw", "")
+    ):
+        hallucination_evidence = [data_store.clinical_notes_raw]
+
     # Checks 2a + 2b: LLM calls run in parallel
     (claims_verified, claims_unverified, unverified_claims), scope_violations = (
         await asyncio.gather(
-            _check_hallucination(response_text, tool_messages),
+            _check_hallucination(response_text, hallucination_evidence),
             _check_scope_compliance(response_text, tools_called),
         )
     )

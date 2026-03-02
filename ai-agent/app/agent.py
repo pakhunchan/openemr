@@ -35,6 +35,31 @@ from app.verification import (
 
 logger = logging.getLogger(__name__)
 
+# ---------------------------------------------------------------------------
+# Tool → activity status mapping (for streaming)
+# ---------------------------------------------------------------------------
+
+TOOL_STATUS = {
+    "get_patient_medications": "Checking medical records...",
+    "get_patient_allergies": "Checking medical records...",
+    "get_patient_conditions": "Checking medical records...",
+    "get_patient_clinical_notes": "Checking medical records...",
+    "check_drug_interactions": "Analyzing results...",
+    "check_drug_allergy_conflicts": "Analyzing results...",
+    "check_condition_contraindications": "Analyzing results...",
+    "get_drug_safety_info": "Searching for sources...",
+}
+
+
+def _categorize_tools(tool_names: list[str]) -> str:
+    """Map a list of tool names to a single activity status.
+    Priority: Searching > Checking > Analyzing > Thinking."""
+    categories = {TOOL_STATUS.get(t, "Thinking...") for t in tool_names}
+    for status in ["Searching for sources...", "Checking medical records...", "Analyzing results..."]:
+        if status in categories:
+            return status
+    return "Thinking..."
+
 
 @dataclass
 class AgentResult:
@@ -152,6 +177,7 @@ class DataStore:
         self.medications: list[dict] = []
         self.allergies: list[dict] = []
         self.conditions: list[dict] = []
+        self.clinical_notes_raw: str = ""  # Raw notes text (pre-LLM summarization)
         self.input_screen_result = None   # InputScreenResult from input guard
         self.verification_result = None   # VerificationResult from verifier
 
@@ -228,7 +254,9 @@ def build_tools(
         return json.dumps(result, indent=2)
 
     async def _get_clinical_notes() -> str:
-        return await get_patient_clinical_notes(patient_id)
+        summary, raw = await get_patient_clinical_notes(patient_id)
+        data_store.clinical_notes_raw = raw
+        return summary
 
     # -- Cross-reference tools (zero-arg, read from data_store) --
 
@@ -577,3 +605,79 @@ async def run_agent(
         blocked=blocked,
         run_id=str(run_tree.id) if run_tree else None,
     )
+
+
+@traceable(run_type="chain", name="run_agent")
+async def run_agent_stream(
+    patient_id: str,
+    message: str,
+    session_id: str = "default",
+):
+    """Async generator that streams status events and a final done event.
+
+    Yields dicts:
+      {"type": "status", "status": "Thinking..."}
+      {"type": "done", "response": "...", "run_id": "...", "verification": {...}}
+    """
+    run_tree = get_current_run_tree()
+    run_id = str(run_tree.id) if run_tree else None
+    circuit_breaker = CircuitBreaker()
+    data_store = DataStore()
+    agent = create_agent(patient_id, circuit_breaker, data_store)
+    config = {
+        "configurable": {"thread_id": session_id},
+        "recursion_limit": RECURSION_LIMIT,
+    }
+
+    async for chunk in agent.astream(
+        {"messages": [{"role": "user", "content": message}]},
+        config=config,
+        stream_mode="updates",
+    ):
+        # chunk is {"node_name": {"messages": [...]}}
+        for node_name, node_output in chunk.items():
+            if node_name == "input_guard":
+                messages = node_output.get("messages", [])
+                if messages and isinstance(messages[-1], AIMessage):
+                    # Blocked — yield done with refusal
+                    yield {
+                        "type": "done",
+                        "response": messages[-1].content,
+                        "run_id": run_id,
+                        "verification": {},
+                    }
+                    return
+                yield {"type": "status", "status": "Thinking..."}
+
+            elif node_name == "planner":
+                messages = node_output.get("messages", [])
+                if messages and hasattr(messages[-1], "tool_calls") and messages[-1].tool_calls:
+                    tool_names = [tc["name"] for tc in messages[-1].tool_calls]
+                    yield {"type": "status", "status": _categorize_tools(tool_names)}
+                else:
+                    yield {"type": "status", "status": "Analyzing results..."}
+
+            elif node_name == "executor":
+                yield {"type": "status", "status": "Thinking..."}
+
+            elif node_name == "evaluator":
+                yield {"type": "status", "status": "Analyzing results..."}
+
+            # verifier: no status — done event follows immediately
+
+    # Stream finished — extract final response
+    state = await agent.aget_state(config)
+    final_messages = state.values.get("messages", [])
+    response = final_messages[-1].content if final_messages else ""
+
+    tools_called = sorted({key.rsplit(":", 1)[0] for key in circuit_breaker.call_history})
+    verification = {}
+    if data_store.verification_result is not None:
+        verification = asdict(data_store.verification_result)
+
+    yield {
+        "type": "done",
+        "response": response,
+        "run_id": run_id,
+        "verification": verification,
+    }
