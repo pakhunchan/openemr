@@ -49,7 +49,7 @@ $condResults = sqlStatement($condSql, [$pid]);
 <head>
     <?php Header::setupHeader(); ?>
     <title><?php echo xlt('AI Agent'); ?></title>
-    <link rel="stylesheet" href="<?php echo attr($modulePath); ?>/public/assets/css/chat-ui.css?v=7" />
+    <link rel="stylesheet" href="<?php echo attr($modulePath); ?>/public/assets/css/chat-ui.css?v=8" />
     <?php
     $arrOeUiSettings = [
         'heading_title' => xl('AI Agent'),
@@ -134,6 +134,7 @@ $condResults = sqlStatement($condSql, [$pid]);
                                     <div class="chat-suggestions">
                                         <button class="chat-suggestion" type="button">List all active medications</button>
                                         <button class="chat-suggestion" type="button">Check for adverse medication interactions</button>
+                                        <button class="chat-suggestion" type="button">Verify each medication has a linked condition</button>
                                         <button class="chat-suggestion" type="button">Summarize recent clinical notes</button>
                                     </div>
                                 </div>

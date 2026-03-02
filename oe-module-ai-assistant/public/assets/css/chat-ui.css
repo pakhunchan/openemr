@@ -135,10 +135,9 @@
 
 .chat-suggestions {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     gap: 8px;
-    justify-content: center;
-    max-width: 500px;
+    align-items: center;
 }
 
 .chat-suggestion {
