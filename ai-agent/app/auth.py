@@ -2,11 +2,14 @@
 
 import base64
 import json
+import logging
 import os
 import time
 from pathlib import Path
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 _ENV_FILE = Path(
     os.environ.get(
@@ -34,7 +37,12 @@ def _load_env(path: Path) -> dict[str, str]:
 
 def _save_env(path: Path, env: dict[str, str]) -> None:
     lines = [f"{k}={v}" for k, v in env.items()]
-    path.write_text("\n".join(lines) + "\n")
+    try:
+        path.write_text("\n".join(lines) + "\n")
+    except OSError as exc:
+        # In env-var-only deployments (ECS, Fargate) the file path may not
+        # be writable.  Log but don't crash — tokens still work in memory.
+        logger.warning("Could not persist tokens to %s: %s", path, exc)
 
 
 def _decode_jwt_exp(token: str) -> int:
@@ -76,6 +84,7 @@ class TokenManager:
 
         async with httpx.AsyncClient(verify=False) as client:
             if use_password_grant:
+                logger.info("Refreshing token via password grant")
                 resp = await client.post(
                     _OPENEMR_TOKEN_URL,
                     data={
@@ -96,6 +105,7 @@ class TokenManager:
                     },
                 )
             else:
+                logger.info("Refreshing token via refresh_token grant")
                 resp = await client.post(
                     _OPENEMR_TOKEN_URL,
                     data={
@@ -105,7 +115,17 @@ class TokenManager:
                         "refresh_token": refresh_token,
                     },
                 )
-            resp.raise_for_status()
+
+            if resp.status_code != 200:
+                body = resp.text
+                if "password grant is not enabled" in body.lower():
+                    logger.error(
+                        "Password grant is disabled in OpenEMR. "
+                        "Enable it at Admin > Config > Connectors > "
+                        'OAuth2 Password Grant > "on (all users)".'
+                    )
+                resp.raise_for_status()
+
             result = resp.json()
 
         self._access_token = result["access_token"]
