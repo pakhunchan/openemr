@@ -26,16 +26,16 @@
 -- ============================================================================
 
 -- ============================================================================
--- CLEANUP (uncomment all lines below for re-runs)
+-- CLEANUP — delete existing data so script is idempotent
 -- ============================================================================
--- SET @del_pid = (SELECT pid FROM patient_data WHERE fname='Maria' AND lname='Alvarez' AND mname='Test');
--- DELETE FROM form_clinical_notes WHERE pid = @del_pid;
--- DELETE FROM forms WHERE pid = @del_pid;
--- DELETE FROM prescriptions WHERE patient_id = @del_pid;
--- DELETE FROM form_encounter WHERE pid = @del_pid;
--- DELETE FROM lists WHERE pid = @del_pid;
--- DELETE FROM patient_data WHERE pid = @del_pid;
--- DELETE FROM users WHERE username IN ('evasquez', 'dchen');
+SET @del_pid = (SELECT pid FROM patient_data WHERE fname='Maria' AND lname='Alvarez' AND mname='Test');
+DELETE FROM form_clinical_notes WHERE pid = @del_pid;
+DELETE FROM forms WHERE pid = @del_pid;
+DELETE FROM prescriptions WHERE patient_id = @del_pid;
+DELETE FROM form_encounter WHERE pid = @del_pid;
+DELETE FROM lists WHERE pid = @del_pid;
+DELETE FROM patient_data WHERE pid = @del_pid;
+DELETE FROM users WHERE username IN ('evasquez', 'dchen');
 
 -- ============================================================================
 -- Section 1: Providers
