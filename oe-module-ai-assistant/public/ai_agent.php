@@ -48,11 +48,11 @@ $condResults = sqlStatement($condSql, [$pid]);
 <html>
 <head>
     <?php Header::setupHeader(); ?>
-    <title><?php echo xlt('AI Agent'); ?></title>
+    <title><?php echo xlt('AI Assistant'); ?></title>
     <link rel="stylesheet" href="<?php echo attr($modulePath); ?>/public/assets/css/chat-ui.css?v=10" />
     <?php
     $arrOeUiSettings = [
-        'heading_title' => xl('AI Agent'),
+        'heading_title' => xl('AI Assistant'),
         'include_patient_name' => true,
         'expandable' => false,
         'action' => "",

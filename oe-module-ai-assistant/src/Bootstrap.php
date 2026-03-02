@@ -45,7 +45,7 @@ class Bootstrap
         $menu = $event->getMenu();
 
         $tab = new \stdClass();
-        $tab->label = xlt("AI Agent");
+        $tab->label = xlt("AI Assistant");
         $tab->menu_id = "ai_agent";
         $tab->target = "main";
         $tab->on_click = "top.restoreSession()";
