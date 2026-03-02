@@ -145,7 +145,7 @@
 
 - id: gs-074
   category: clinical_notes
-  query: "What did the doctor write?"
+  query: "What did the doctor write in the notes?"
   patient_id: patient_A
   expected_tools:
     - get_patient_clinical_notes
