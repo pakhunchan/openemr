@@ -571,7 +571,14 @@
 .chat-msg--assistant .chat-msg__bubble hr {
     border: none;
     border-top: 1px solid #dee2e6;
-    margin: 10px 0;
+    margin: 10px 0 4px;
+}
+
+/* Verification footer — smaller and subdued */
+.chat-msg--assistant .chat-msg__bubble hr ~ * {
+    font-size: 75%;
+    opacity: 0.5;
+    margin-bottom: 2px;
 }
 
 .chat-msg--assistant .chat-msg__bubble a {
