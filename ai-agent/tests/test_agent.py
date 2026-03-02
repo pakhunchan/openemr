@@ -274,4 +274,4 @@ class TestRunAgent:
 
         call_kwargs = mock_graph.ainvoke.call_args
         config = call_kwargs.kwargs.get("config") or call_kwargs[1].get("config") or call_kwargs[0][1]
-        assert config["configurable"]["thread_id"] == "session-42"
+        assert config["configurable"]["thread_id"] == "session-42:patient-123"

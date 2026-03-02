@@ -539,7 +539,8 @@ async def get_history(patient_id: str, session_id: str) -> list[dict]:
     cb = CircuitBreaker()
     ds = DataStore()
     agent = create_agent(patient_id, cb, ds)
-    state = await agent.aget_state({"configurable": {"thread_id": session_id}})
+    thread_id = f"{session_id}:{patient_id}"
+    state = await agent.aget_state({"configurable": {"thread_id": thread_id}})
     if not state or not state.values:
         return []
     messages = state.values.get("messages", [])
@@ -573,8 +574,9 @@ async def run_agent(
     circuit_breaker = CircuitBreaker()
     data_store = DataStore()
     agent = create_agent(patient_id, circuit_breaker, data_store)
+    thread_id = f"{session_id}:{patient_id}"
     config = {
-        "configurable": {"thread_id": session_id},
+        "configurable": {"thread_id": thread_id},
         "recursion_limit": RECURSION_LIMIT,
     }
 
@@ -624,8 +626,9 @@ async def run_agent_stream(
     circuit_breaker = CircuitBreaker()
     data_store = DataStore()
     agent = create_agent(patient_id, circuit_breaker, data_store)
+    thread_id = f"{session_id}:{patient_id}"
     config = {
-        "configurable": {"thread_id": session_id},
+        "configurable": {"thread_id": thread_id},
         "recursion_limit": RECURSION_LIMIT,
     }
 
