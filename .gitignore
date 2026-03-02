@@ -1,6 +1,10 @@
 .env.local
 .DS_Store
 misc/
+memory-bank/
+frontend/
+infra-ecs/
+infra-rds/
 
 # Python
 __pycache__/
